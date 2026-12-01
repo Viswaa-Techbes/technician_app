@@ -7,6 +7,7 @@ import 'models.dart';
 import 'widgets.dart';
 import 'services/api_service.dart';
 import 'services/connectivity_service.dart';
+import 'widgets/trip_meter_widget.dart';
 
 class ExpensesScreen extends ConsumerStatefulWidget {
   const ExpensesScreen({super.key});
@@ -255,6 +256,8 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     try {
       String? receiptUrl;
 
+      final api = ref.read(apiServiceProvider);
+
       if (_pickedFile != null && _pickedFile!.path != null) {
         try {
           final refStorage = FirebaseStorage.instance
@@ -263,11 +266,19 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           await refStorage.putFile(File(_pickedFile!.path!));
           receiptUrl = await refStorage.getDownloadURL();
         } catch (storageErr) {
-          debugPrint('Receipt image upload to storage failed, proceeding without receipt: $storageErr');
+          debugPrint('Firebase receipt upload failed, falling back to backend upload: $storageErr');
+          try {
+            final bytes = await File(_pickedFile!.path!).readAsBytes();
+            final urls = await api.uploadFiles([
+              {'bytes': bytes, 'name': _pickedFile!.name}
+            ]);
+            if (urls.isNotEmpty) receiptUrl = urls.first;
+          } catch (apiUploadErr) {
+            debugPrint('Backend receipt upload also failed: $apiUploadErr');
+          }
         }
       }
 
-      final api = ref.read(apiServiceProvider);
       await api.submitExpense(
         amount,
         description,
@@ -394,6 +405,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 ],
               ),
             ),
+          TripMeterWidget(onTripCompleted: _loadData),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())

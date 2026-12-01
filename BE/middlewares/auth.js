@@ -29,6 +29,15 @@ async function authenticate(req, res, next) {
       return res.status(401).json({ success: false, message: 'User account does not exist or has been disabled' });
     }
 
+    const isLogoutRoute = req.originalUrl && req.originalUrl.includes('/logout');
+    if (!isLogoutRoute && ['technician', 'manager'].includes(user.role) && !user.isApproved) {
+      return res.status(403).json({
+        success: false,
+        code: 'APPROVAL_REQUIRED',
+        message: 'Approval Required: Your account is pending Admin verification.',
+      });
+    }
+
     req.user = {
       id: user._id.toString(),
       role: user.role,

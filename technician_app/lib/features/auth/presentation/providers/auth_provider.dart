@@ -7,6 +7,13 @@ import '../../../../core/security/rbac_constants.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../models.dart';
 
+class ApprovalRequiredException implements Exception {
+  final String message;
+  ApprovalRequiredException(this.message);
+  @override
+  String toString() => message;
+}
+
 class AuthNotifier extends StateNotifier<User?> {
   final _storage = const FlutterSecureStorage();
   static const String _sessionKey = 'user_session';
@@ -49,14 +56,22 @@ class AuthNotifier extends StateNotifier<User?> {
     );
     
     final apiResponse = jsonDecode(res.body);
-    
+
+    if (res.statusCode == 403 && apiResponse['code'] == 'APPROVAL_REQUIRED') {
+      throw ApprovalRequiredException(
+        apiResponse['message'] ?? 'Approval Required: Your account is pending Admin verification.',
+      );
+    }
+
     if (apiResponse['success'] != true) {
       throw Exception(apiResponse['message'] ?? 'Login failed');
     }
-    
+
     final backendData = apiResponse['data'] ?? {};
     final backendUser = backendData['user'] ?? {};
     final token = backendData['token'] ?? '';
+
+    final bool isApproved = backendUser['isApproved'] == true;
 
     // Save Today's Date
     final today = DateTime.now().toIso8601String().split('T')[0];
@@ -72,6 +87,7 @@ class AuthNotifier extends StateNotifier<User?> {
         orElse: () => Role.technician,
       ),
       kycStatus: backendUser['kycStatus'] ?? 'Pending',
+      isApproved: isApproved,
       token: token,
     );
 
@@ -127,12 +143,76 @@ class AuthNotifier extends StateNotifier<User?> {
       email: backendUser['email'] ?? '',
       role: role,
       kycStatus: backendUser['kycStatus'] ?? 'Pending',
+      isApproved: backendUser['isApproved'] == true,
       token: token,
     );
 
     await _persistSession(session);
     state = session;
     return session;
+  }
+
+  Future<bool> checkApprovalStatus({String? mobileNumber, String? password}) async {
+    if (mobileNumber != null && password != null && password.isNotEmpty) {
+      try {
+        final session = await login(mobileNumber: mobileNumber, password: password);
+        return session.isApproved;
+      } on ApprovalRequiredException {
+        return false;
+      }
+    }
+
+    final token = state?.token;
+    if (token == null || token.isEmpty) {
+      return false;
+    }
+
+    final res = await http.get(
+      Uri.parse("$_baseUrl/auth/me"),
+      headers: {"Authorization": "Bearer $token"},
+    );
+
+    final body = jsonDecode(res.body);
+    if (res.statusCode == 403 && body['code'] == 'APPROVAL_REQUIRED') {
+      return false;
+    }
+    if (res.statusCode == 200 && body['success'] == true) {
+      final userJson = body['user'] ?? body['data'] ?? {};
+      final approved = userJson['isApproved'] == true;
+      if (approved && state != null) {
+        final updated = User(
+          id: state!.id,
+          name: userJson['name']?.toString() ?? state!.name,
+          mobileNumber: state!.mobileNumber,
+          email: userJson['email']?.toString() ?? state!.email,
+          role: state!.role,
+          kycStatus: userJson['kycStatus']?.toString() ?? state!.kycStatus,
+          isApproved: true,
+          token: state!.token,
+        );
+        await _persistSession(updated);
+        state = updated;
+      }
+      return approved;
+    }
+    return false;
+  }
+
+  Future<void> markApprovalRequired() async {
+    if (state != null) {
+      final updated = User(
+        id: state!.id,
+        name: state!.name,
+        mobileNumber: state!.mobileNumber,
+        email: state!.email,
+        role: state!.role,
+        kycStatus: state!.kycStatus,
+        isApproved: false,
+        token: state!.token,
+      );
+      await _persistSession(updated);
+      state = updated;
+    }
   }
 
   Future<void> _persistSession(User session) async {

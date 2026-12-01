@@ -137,7 +137,7 @@ exports.submitKyc = async (req, res) => {
 exports.getPendingKyc = async (req, res) => {
   try {
     const technicians = await User.find({ role: 'technician', kycStatus: 'Submitted' })
-      .select('name email mobileNumber kycStatus kycDetails kycDocuments createdAt skills employeeCode profilePhoto')
+      .select('name email mobileNumber kycStatus kycDetails kycDocuments createdAt skills employeeCode profilePhoto isApproved')
       .sort({ updatedAt: 1 });
 
     res.status(200).json({ success: true, count: technicians.length, data: technicians });
@@ -161,6 +161,7 @@ exports.approveKyc = async (req, res) => {
     technician.kycStatus = 'Approved';
     technician.kycRejectionReason = '';
     technician.employeeStatus = 'Active';
+    technician.isApproved = true;
 
     await technician.save();
 

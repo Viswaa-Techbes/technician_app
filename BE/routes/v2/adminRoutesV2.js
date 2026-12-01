@@ -56,6 +56,10 @@ router.patch('/employees/:id/reset-password', adminControllerV2.changeUserPasswo
 router.post('/employees/:id/reset-password', adminControllerV2.changeUserPassword);
 router.put('/employees/:id/reset-password', adminControllerV2.changeUserPassword);
 router.put('/employees/:id/password', adminControllerV2.changeUserPassword);
+router.patch('/employees/:id/approve', adminControllerV2.approveEmployee);
+router.post('/employees/:id/approve', adminControllerV2.approveEmployee);
+router.patch('/users/:id/approve', adminControllerV2.approveEmployee);
+router.post('/users/:id/approve', adminControllerV2.approveEmployee);
 
 // Legacy aliases or specific routes if needed
 router.post('/create-user', adminControllerV2.createUser); // Alias for compatibility
@@ -211,6 +215,11 @@ router.patch('/expenses/:id/approve', adminControllerV2.approveExpense);
 router.post('/expenses/:id/approve', adminControllerV2.approveExpense);
 router.patch('/expenses/:id/reject', adminControllerV2.rejectExpense);
 router.post('/expenses/:id/reject', adminControllerV2.rejectExpense);
+
+// System Settings
+router.get('/settings', adminControllerV2.getSettings);
+router.put('/settings', adminControllerV2.updateSettings);
+router.patch('/settings', adminControllerV2.updateSettings);
 router.get('/reviews', adminControllerV2.getReviews);
 router.get('/attendance', adminControllerV2.getAttendance);
 router.get('/addresses', adminControllerV2.getAddresses);

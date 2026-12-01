@@ -1074,6 +1074,7 @@ async function createUser(req, res, next) {
           : String(req.body.skills).split(',').map((s) => s.trim()).filter(Boolean);
       }
       if (req.body.joiningDate) existingUser.joiningDate = new Date(req.body.joiningDate);
+      existingUser.isApproved = req.body.isApproved !== undefined ? Boolean(req.body.isApproved) : true;
 
       // Ensure employeeId and employeeCode exist for staff roles
       if (['technician', 'manager', 'admin'].includes(safeRole)) {
@@ -1135,6 +1136,7 @@ async function createUser(req, res, next) {
       role: safeRole,
       userType: 'member',
       employeeStatus: req.body.employeeStatus || 'Active',
+      isApproved: req.body.isApproved !== undefined ? Boolean(req.body.isApproved) : true,
       isDeleted: false,
     };
 
@@ -2100,6 +2102,15 @@ async function getExpenses(req, res, next) {
         bookingNumber: e.jobId?.bookingNumber || '',
         jobTitle: e.jobId?.title || '',
         customerName: e.jobId?.customerName || '',
+        tripId: e.tripId || null,
+        startKm: e.startKm ?? null,
+        endKm: e.endKm ?? null,
+        totalKm: e.totalKm ?? null,
+        ratePerKm: e.ratePerKm ?? null,
+        startMeterPhotoUrl: e.startMeterPhotoUrl || '',
+        endMeterPhotoUrl: e.endMeterPhotoUrl || '',
+        fromLocation: e.fromLocation || '',
+        toLocation: e.toLocation || '',
       })),
     });
   } catch (err) {
@@ -2202,6 +2213,87 @@ async function rejectExpense(req, res, next) {
   }
 }
 
+async function getSettings(req, res, next) {
+  try {
+    const SystemSetting = mongoose.models.SystemSetting || require('../../models/SystemSetting');
+    const travelRatePerKm = await SystemSetting.getTravelRatePerKm();
+    return res.json({
+      success: true,
+      data: { travelRatePerKm },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateSettings(req, res, next) {
+  try {
+    const SystemSetting = mongoose.models.SystemSetting || require('../../models/SystemSetting');
+    const rawRate = req.body?.travelRatePerKm;
+    const rate = Number(rawRate);
+    if (Number.isNaN(rate) || rate < 0 || rate > 500) {
+      return res.status(400).json({ success: false, message: 'travelRatePerKm must be between 0 and 500' });
+    }
+    const doc = await SystemSetting.findOneAndUpdate(
+      { key: 'global' },
+      { travelRatePerKm: rate, updatedBy: req.user?.id || null },
+      { upsert: true, new: true }
+    );
+    return res.json({
+      success: true,
+      message: `Travel allowance rate updated to ₹${rate}/km`,
+      data: { travelRatePerKm: doc.travelRatePerKm },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function approveEmployee(req, res, next) {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user || user.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+
+    const nextApproved = req.body?.isApproved !== undefined
+      ? Boolean(req.body.isApproved)
+      : !user.isApproved;
+
+    user.isApproved = nextApproved;
+    if (!nextApproved) {
+      user.sessionActive = false;
+      user.isOnline = false;
+    }
+    await user.save();
+
+    await recordAudit({
+      actorId: req.user?.id,
+      actorEmail: req.user?.email,
+      actorRole: req.user?.role,
+      action: nextApproved ? 'approve_employee_v2' : 'revoke_employee_approval_v2',
+      entityType: 'user',
+      entityId: user._id.toString(),
+      ip: req.ip || '',
+      userAgent: req.headers['user-agent'] || '',
+      details: {
+        role: user.role,
+        name: user.name,
+        mobileNumber: user.mobileNumber,
+        isApproved: nextApproved,
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: nextApproved ? 'Employee account approved' : 'Employee account approval revoked',
+      data: user.toSafeObject(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getBookings,
   getServiceRequests,
@@ -2246,4 +2338,7 @@ module.exports = {
   getExpenses,
   approveExpense,
   rejectExpense,
+  approveEmployee,
+  getSettings,
+  updateSettings,
 };

@@ -17,7 +17,9 @@ router.post('/clock-out', authenticate, async (req, res, next) => {
 
 // Publicly mark attendance on login (handled internally or via endpoint)
 router.post('/mark-login', authenticate, attendanceControllerV2.handleMarkAttendance);
+router.post('/check-in', authenticate, attendanceControllerV2.handleMarkAttendance);
 router.post('/mark-logout', authenticate, attendanceControllerV2.handleLogoutAttendance);
+router.post('/check-out', authenticate, attendanceControllerV2.handleLogoutAttendance);
 
 // Admin reporting
 router.get('/today', authenticate, requireRoles('admin'), attendanceControllerV2.getTodayAttendance);

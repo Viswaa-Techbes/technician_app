@@ -9,6 +9,7 @@ import 'features/auth/presentation/providers/auth_provider.dart';
 import 'core/security/rbac_constants.dart';
 import 'core/error/error_handler.dart';
 import 'services/push_notification_service.dart';
+import 'screens/approval_required_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -65,6 +66,10 @@ class RootGate extends ConsumerWidget {
 
     if (user == null) {
       return const LoginScreen();
+    }
+
+    if ((user.role == Role.technician || user.role == Role.manager) && !user.isApproved) {
+      return const ApprovalRequiredScreen();
     }
 
     // Sync FCM push token to the backend once authenticated

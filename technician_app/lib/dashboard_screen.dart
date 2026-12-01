@@ -4,6 +4,7 @@ import 'models.dart';
 import 'widgets.dart';
 import 'services/api_service.dart';
 import 'services/realtime_service.dart';
+import 'services/shift_attendance_helper.dart';
 import 'job_detail_screen.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'login_screen.dart';
@@ -59,6 +60,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final session = ref.read(authProvider);
     if (session == null) return;
 
+    final verified = await ShiftAttendanceHelper.captureAndSubmitShift(
+      context: context,
+      ref: ref,
+      isStarting: val,
+    );
+    if (!verified) return;
+
     try {
       debugPrint('[DashboardScreen] Toggle clicked userId=${session.id} isOnline=$val');
       final response = await ref.read(apiServiceProvider).updateTechnicianStatus(
@@ -74,6 +82,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       } else {
         _trackingTimer?.cancel();
       }
+      _showMessage(val ? 'Shift started with selfie & GPS verified!' : 'Shift ended with selfie & GPS recorded!');
     } catch (e) {
       _showMessage("Failed to update status: $e");
     }

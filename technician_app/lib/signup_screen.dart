@@ -7,6 +7,7 @@ import 'manager_main_screen.dart';
 import 'main_screen.dart';
 import 'widgets.dart';
 import 'screens/kyc_screen.dart';
+import 'screens/approval_required_screen.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
@@ -313,7 +314,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       if (!mounted) return;
 
       Widget nextScreen;
-      if (session.role == Role.manager) {
+      if (!session.isApproved &&
+          (session.role == Role.technician || session.role == Role.manager)) {
+        nextScreen = ApprovalRequiredScreen(
+          mobileNumber: mobileNumber,
+          password: password,
+        );
+      } else if (session.role == Role.manager) {
         nextScreen = const ManagerMainScreen();
       } else {
         if (session.kycStatus != 'Approved') {

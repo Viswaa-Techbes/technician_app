@@ -39,49 +39,82 @@ async function adminClockOut(req, res, next) {
 /**
  * Mark Attendance (Login)
  */
-async function markAttendance(userId) {
+function normalizeLocationPayload(loc, fallbackBody = {}) {
+  const src = loc && typeof loc === 'object' ? loc : fallbackBody;
+  const lat = src.lat !== undefined && src.lat !== null ? Number(src.lat) : null;
+  const lng = src.lng !== undefined && src.lng !== null ? Number(src.lng) : null;
+  const address = typeof src.address === 'string' ? src.address.trim() : '';
+  const timestamp = src.timestamp ? new Date(src.timestamp) : new Date();
+  if (lat === null && lng === null && !address) return undefined;
+  return {
+    lat: Number.isFinite(lat) ? lat : null,
+    lng: Number.isFinite(lng) ? lng : null,
+    address,
+    timestamp: Number.isNaN(timestamp.getTime()) ? new Date() : timestamp,
+  };
+}
+
+async function markAttendance(userId, meta = {}) {
   try {
     const today = moment().format('YYYY-MM-DD');
     const user = await User.findById(userId);
-    if (!user) return;
+    if (!user) return null;
 
-    const existing = await Attendance.findOne({ userId, date: today });
-    if (!existing) {
-      await Attendance.create({
+    const selfieUrl = meta.loginSelfieUrl || meta.selfieUrl || '';
+    const loginLocation = normalizeLocationPayload(meta.loginLocation || meta.location, meta);
+
+    let record = await Attendance.findOne({ userId, date: today });
+    if (!record) {
+      record = await Attendance.create({
         userId,
         name: user.name,
         role: user.role,
         date: today,
         loginTime: new Date(),
-        status: 'present'
+        status: 'present',
+        ...(selfieUrl ? { loginSelfieUrl: selfieUrl } : {}),
+        ...(loginLocation ? { loginLocation } : {}),
       });
       console.log(`[Attendance] Marked present for ${user.name} on ${today}`);
+    } else if (selfieUrl || loginLocation) {
+      if (selfieUrl) record.loginSelfieUrl = selfieUrl;
+      if (loginLocation) record.loginLocation = loginLocation;
+      record.status = 'present';
+      await record.save();
     }
+    return record;
   } catch (err) {
     console.error('[Attendance] Mark login error:', err.message);
+    return null;
   }
 }
 
 /**
  * Mark Logout
  */
-async function markLogout(userId) {
+async function markLogout(userId, meta = {}) {
   try {
     const today = moment().format('YYYY-MM-DD');
     const record = await Attendance.findOne({ userId, date: today });
-    
-    if (record && !record.logoutTime) {
+    const selfieUrl = meta.logoutSelfieUrl || meta.selfieUrl || '';
+    const logoutLocation = normalizeLocationPayload(meta.logoutLocation || meta.location, meta);
+
+    if (record && (!record.logoutTime || selfieUrl || logoutLocation)) {
       const now = new Date();
-      const loginTime = record.loginTime;
-      const hours = (now - loginTime) / (1000 * 60 * 60);
-      
+      const loginTime = record.loginTime || now;
+      const hours = Math.max(0, (now - loginTime) / (1000 * 60 * 60));
+
       record.logoutTime = now;
       record.workingHours = parseFloat(hours.toFixed(2));
+      if (selfieUrl) record.logoutSelfieUrl = selfieUrl;
+      if (logoutLocation) record.logoutLocation = logoutLocation;
       await record.save();
       console.log(`[Attendance] Marked logout for ${record.name}. Hours: ${record.workingHours}`);
     }
+    return record;
   } catch (err) {
     console.error('[Attendance] Mark logout error:', err.message);
+    return null;
   }
 }
 
@@ -115,7 +148,11 @@ async function getTodayAttendance(req, res, next) {
           status: record.status || 'present',
           loginTime: record.loginTime,
           logoutTime: record.logoutTime,
-          workingHours: record.workingHours
+          workingHours: record.workingHours,
+          loginSelfieUrl: record.loginSelfieUrl || '',
+          loginLocation: record.loginLocation || null,
+          logoutSelfieUrl: record.logoutSelfieUrl || '',
+          logoutLocation: record.logoutLocation || null
         };
       } else {
         return {
@@ -127,7 +164,11 @@ async function getTodayAttendance(req, res, next) {
           status: 'present',
           loginTime: null,
           logoutTime: null,
-          workingHours: 0
+          workingHours: 0,
+          loginSelfieUrl: '',
+          loginLocation: null,
+          logoutSelfieUrl: '',
+          logoutLocation: null
         };
       }
     });
@@ -246,7 +287,11 @@ async function getAttendanceRange(req, res, next) {
         status: status,
         loginTime: rec?.loginTime || null,
         logoutTime: rec?.logoutTime || null,
-        workingHours: rec?.workingHours || 0
+        workingHours: rec?.workingHours || 0,
+        loginSelfieUrl: rec?.loginSelfieUrl || '',
+        loginLocation: rec?.loginLocation || null,
+        logoutSelfieUrl: rec?.logoutSelfieUrl || '',
+        logoutLocation: rec?.logoutLocation || null
       });
       current.add(1, 'day');
     }
@@ -260,8 +305,8 @@ async function getAttendanceRange(req, res, next) {
 // Export for routes
 async function handleMarkAttendance(req, res, next) {
   try {
-    await markAttendance(req.user.id);
-    return res.json({ success: true, message: 'Attendance marked' });
+    const record = await markAttendance(req.user.id, req.body || {});
+    return res.json({ success: true, message: 'Attendance marked', data: record });
   } catch (err) {
     next(err);
   }
@@ -269,8 +314,8 @@ async function handleMarkAttendance(req, res, next) {
 
 async function handleLogoutAttendance(req, res, next) {
   try {
-    await markLogout(req.user.id);
-    return res.json({ success: true, message: 'Logout recorded' });
+    const record = await markLogout(req.user.id, req.body || {});
+    return res.json({ success: true, message: 'Logout recorded', data: record });
   } catch (err) {
     next(err);
   }

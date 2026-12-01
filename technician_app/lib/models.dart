@@ -308,6 +308,7 @@ class User {
   final String email;
   final Role role;
   final String kycStatus;
+  final bool isApproved;
   final String? token;
 
   const User({
@@ -317,6 +318,7 @@ class User {
     required this.email,
     required this.role,
     this.kycStatus = 'Pending',
+    this.isApproved = false,
     this.token,
   });
 
@@ -331,6 +333,7 @@ class User {
         orElse: () => Role.technician,
       ),
       kycStatus: map['kycStatus'] ?? 'Pending',
+      isApproved: map['isApproved'] == true,
       token: map['token'],
     );
   }
@@ -343,6 +346,7 @@ class User {
       'email': email,
       'role': role.name,
       'kycStatus': kycStatus,
+      'isApproved': isApproved,
       'token': token,
     };
   }

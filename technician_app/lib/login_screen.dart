@@ -7,6 +7,7 @@ import 'manager_main_screen.dart';
 import 'widgets.dart';
 import 'core/security/rbac_constants.dart' as role_enum;
 import 'screens/kyc_screen.dart';
+import 'screens/approval_required_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -312,7 +313,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (!mounted) return;
 
       Widget nextScreen;
-      if (session.role == role_enum.Role.manager) {
+      if (!session.isApproved &&
+          (session.role == role_enum.Role.technician || session.role == role_enum.Role.manager)) {
+        nextScreen = ApprovalRequiredScreen(
+          mobileNumber: mobileNumber,
+          password: password,
+        );
+      } else if (session.role == role_enum.Role.manager) {
         nextScreen = const ManagerMainScreen();
       } else {
         if (session.kycStatus != 'Approved') {
@@ -325,6 +332,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => nextScreen),
+      );
+    } on ApprovalRequiredException {
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ApprovalRequiredScreen(
+            mobileNumber: mobileNumber,
+            password: password,
+          ),
+        ),
       );
     } catch (error) {
       if (!mounted) return;

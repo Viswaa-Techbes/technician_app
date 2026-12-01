@@ -35,7 +35,7 @@ class PushNotificationService {
     // Get FCM Token
     String? token = await _fcm.getToken();
     if (token != null) {
-      debugPrint('[PushNotificationService] FCM Token: $token');
+      debugPrint('[PushNotificationService] FCM token retrieved');
       await saveTokenToBackend(token);
     }
 

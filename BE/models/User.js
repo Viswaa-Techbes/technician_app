@@ -285,6 +285,10 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isApproved: {
+      type: Boolean,
+      default: false,
+    },
     userType: {
       type: String,
       enum: ['member', 'web_user'],
@@ -485,6 +489,7 @@ userSchema.methods.toSafeObject = function toSafeObject() {
     kycRejectionReason: this.kycRejectionReason,
     mfaEnabled: this.mfaEnabled !== false,
     isDeleted: Boolean(this.isDeleted),
+    isApproved: Boolean(this.isApproved),
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

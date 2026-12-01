@@ -17,6 +17,7 @@ import 'screens/worksheet_form_screen.dart';
 import 'services/offline_sync_service.dart';
 import 'services/connectivity_service.dart';
 import 'location_service.dart';
+import 'widgets/trip_meter_widget.dart';
 import 'dart:math' as math;
 
 class JobDetailScreen extends ConsumerStatefulWidget {
@@ -216,6 +217,18 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                             const SizedBox(height: 32),
                             _buildAdminVerificationBanner(),
                             _buildDispatchNoteBanner(),
+                            if (_currentStatus == JobStatus.accepted ||
+                                _currentStatus == JobStatus.travelling ||
+                                _currentStatus == JobStatus.arrived ||
+                                _currentStatus == JobStatus.working ||
+                                _currentStatus == JobStatus.started)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: TripMeterWidget(
+                                  jobId: widget.job.id,
+                                  destinationAddress: widget.job.address,
+                                ),
+                              ),
                             _buildCustomerCard(),
                             _buildSectionHeader('Payment Summary'),
                             _buildPaymentCard(),

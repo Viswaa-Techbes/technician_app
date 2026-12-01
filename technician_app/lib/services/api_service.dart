@@ -319,6 +319,107 @@ class ApiService {
     }
   }
 
+  Future<void> markShiftLogin({
+    required String selfieUrl,
+    required Map<String, dynamic> location,
+  }) async {
+    final res = await http.post(
+      Uri.parse("$baseUrl/api/v2/attendance/mark-login"),
+      headers: _headers,
+      body: jsonEncode({
+        'selfieUrl': selfieUrl,
+        'loginSelfieUrl': selfieUrl,
+        'location': location,
+        'loginLocation': location,
+      }),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Failed to mark shift login: ${res.body}');
+    }
+  }
+
+  Future<void> markShiftLogout({
+    required String selfieUrl,
+    required Map<String, dynamic> location,
+  }) async {
+    final res = await http.post(
+      Uri.parse("$baseUrl/api/v2/attendance/mark-logout"),
+      headers: _headers,
+      body: jsonEncode({
+        'selfieUrl': selfieUrl,
+        'logoutSelfieUrl': selfieUrl,
+        'location': location,
+        'logoutLocation': location,
+      }),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Failed to mark shift logout: ${res.body}');
+    }
+  }
+
+  // --- Vehicle Trip Meter & Travel Allowance ---
+  Future<Map<String, dynamic>> getActiveTrip() async {
+    final res = await http.get(
+      Uri.parse("$baseUrl/api/v2/trips/active"),
+      headers: _headers,
+    );
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+    throw Exception('Failed to load active trip');
+  }
+
+  Future<Map<String, dynamic>> startTrip({
+    String? jobId,
+    String? fromLocation,
+    String? toLocation,
+    required double startKm,
+    required String startMeterPhotoUrl,
+    required Map<String, dynamic> startLocation,
+  }) async {
+    final res = await http.post(
+      Uri.parse("$baseUrl/api/v2/trips/start"),
+      headers: _headers,
+      body: jsonEncode({
+        if (jobId != null && jobId.isNotEmpty) 'jobId': jobId,
+        if (fromLocation != null) 'fromLocation': fromLocation,
+        if (toLocation != null) 'toLocation': toLocation,
+        'startKm': startKm,
+        'startMeterPhotoUrl': startMeterPhotoUrl,
+        'startLocation': startLocation,
+      }),
+    );
+    final body = jsonDecode(res.body);
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return body as Map<String, dynamic>;
+    }
+    throw Exception(body['message'] ?? 'Failed to start trip');
+  }
+
+  Future<Map<String, dynamic>> endTrip({
+    required String tripId,
+    required double endKm,
+    required String endMeterPhotoUrl,
+    required Map<String, dynamic> endLocation,
+    String? toLocation,
+  }) async {
+    final res = await http.post(
+      Uri.parse("$baseUrl/api/v2/trips/$tripId/end"),
+      headers: _headers,
+      body: jsonEncode({
+        'endKm': endKm,
+        'endMeterPhotoUrl': endMeterPhotoUrl,
+        'endLocation': endLocation,
+        if (toLocation != null && toLocation.isNotEmpty) 'toLocation': toLocation,
+      }),
+    );
+    final body = jsonDecode(res.body);
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return body as Map<String, dynamic>;
+    }
+    throw Exception(body['message'] ?? 'Failed to end trip');
+  }
+
   Future<List<Map<String, dynamic>>> getAllAttendance() async {
     final res = await http.get(Uri.parse("$baseUrl/attendance/all"), headers: _headers);
     if (res.statusCode == 200) {
@@ -353,8 +454,8 @@ class ApiService {
       }
     }
 
-    final res = await request.send();
-    final resBody = await res.stream.bytesToString();
+    final res = await request.send().timeout(const Duration(seconds: 60));
+    final resBody = await res.stream.bytesToString().timeout(const Duration(seconds: 60));
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final json = jsonDecode(resBody);
       if (json['success'] == true) {

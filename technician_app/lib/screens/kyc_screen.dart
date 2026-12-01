@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'dart:convert';
 import 'dart:async';
 
@@ -171,10 +172,23 @@ class _KycScreenState extends ConsumerState<KycScreen> {
           );
 
           request.headers['Authorization'] = 'Bearer ${session!.token}';
-          request.files.add(await http.MultipartFile.fromPath('file', filePath));
+          final lowerPath = filePath.toLowerCase();
+          MediaType kycContentType = MediaType('image', 'jpeg');
+          if (lowerPath.endsWith('.png')) {
+            kycContentType = MediaType('image', 'png');
+          } else if (lowerPath.endsWith('.webp')) {
+            kycContentType = MediaType('image', 'webp');
+          } else if (lowerPath.endsWith('.pdf')) {
+            kycContentType = MediaType('application', 'pdf');
+          }
+          request.files.add(await http.MultipartFile.fromPath(
+            'file',
+            filePath,
+            contentType: kycContentType,
+          ));
 
-          final streamedResponse = await request.send();
-          final response = await http.Response.fromStream(streamedResponse);
+          final streamedResponse = await request.send().timeout(const Duration(seconds: 60));
+          final response = await http.Response.fromStream(streamedResponse).timeout(const Duration(seconds: 60));
 
           if (response.statusCode == 201 || response.statusCode == 200) {
             final data = json.decode(response.body);

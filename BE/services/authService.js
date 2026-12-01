@@ -2,17 +2,41 @@ const User = require('../models/User');
 const { signToken } = require('../utils/jwt');
 
 async function loginUser(identifier, password) {
-  const normalizedIdentifier = identifier.trim();
-  const normalizedLower = identifier.trim().toLowerCase();
+  const rawIdentifier = String(identifier || '').trim();
+  const normalizedLower = rawIdentifier.toLowerCase();
+  
+  // Clean phone digits for robust matching (+91, spaces, dashes)
+  const digitsOnly = rawIdentifier.replace(/\D/g, '');
+  const tenDigitPhone = digitsOnly.length === 12 && digitsOnly.startsWith('91')
+    ? digitsOnly.slice(2)
+    : digitsOnly.length === 10
+      ? digitsOnly
+      : null;
+
+  const matchQueries = [
+    { mobileNumber: rawIdentifier },
+    { phone: rawIdentifier },
+    { email: normalizedLower },
+    { employeeId: rawIdentifier },
+    { employeeCode: rawIdentifier },
+    { employeeId: rawIdentifier.toUpperCase() },
+    { employeeCode: rawIdentifier.toUpperCase() },
+  ];
+
+  if (tenDigitPhone) {
+    matchQueries.push(
+      { mobileNumber: tenDigitPhone },
+      { phone: tenDigitPhone },
+      { mobileNumber: `+91${tenDigitPhone}` },
+      { phone: `+91${tenDigitPhone}` },
+      { mobileNumber: `91${tenDigitPhone}` },
+      { phone: `91${tenDigitPhone}` }
+    );
+  }
+
   const user = await User.findOne({
-    $or: [
-      { mobileNumber: normalizedIdentifier },
-      { email: normalizedLower },
-      { employeeId: normalizedIdentifier },
-      { employeeCode: normalizedIdentifier },
-      { employeeId: normalizedIdentifier.toUpperCase() },
-      { employeeCode: normalizedIdentifier.toUpperCase() },
-    ],
+    $or: matchQueries,
+    isDeleted: { $ne: true },
   }).select('+password');
   if (!user) {
     throw new Error('Invalid credentials');
@@ -21,6 +45,13 @@ async function loginUser(identifier, password) {
   const ok = await user.comparePassword(password);
   if (!ok) {
     throw new Error('Invalid credentials');
+  }
+
+  if (['technician', 'manager'].includes(user.role) && !user.isApproved) {
+    const err = new Error('Approval Required: Your account is pending Admin verification.');
+    err.statusCode = 403;
+    err.code = 'APPROVAL_REQUIRED';
+    throw err;
   }
 
   const token = signToken(user._id, user.role);
@@ -60,18 +91,22 @@ async function registerUser(userData) {
     }
   }
 
+  const safeRole = ['admin', 'manager', 'technician'].includes(role) ? role : 'client';
+  const isStaffRole = ['technician', 'manager'].includes(safeRole);
+
   const user = await User.create({
     name: (name ?? '').trim(),
     mobileNumber: normalizedMobile,
     ...(normalizedEmail ? { email: normalizedEmail } : {}),
     password,
-    role: ['admin', 'manager', 'technician'].includes(role) ? role : 'client',
+    role: safeRole,
     phone: phone ?? normalizedMobile,
     specialty,
     assignedManager,
     userType,
-    isOnline: true,
-    sessionActive: true,
+    isApproved: !isStaffRole,
+    isOnline: !isStaffRole,
+    sessionActive: !isStaffRole,
     lastSeen: new Date(),
   });
 
