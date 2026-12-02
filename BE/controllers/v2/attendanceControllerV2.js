@@ -118,62 +118,198 @@ async function markLogout(userId, meta = {}) {
   }
 }
 
+function enrichLocation(loc) {
+  if (!loc) return null;
+  const hasCoords = loc.lat !== null && loc.lat !== undefined && loc.lng !== null && loc.lng !== undefined;
+  return {
+    lat: loc.lat ?? null,
+    lng: loc.lng ?? null,
+    address: loc.address || '',
+    timestamp: loc.timestamp || null,
+    mapsUrl: hasCoords ? `https://www.google.com/maps?q=${loc.lat},${loc.lng}` : null,
+  };
+}
+
 /**
- * Admin: Get Today's Attendance (with Absent logic)
+ * Admin: Get Daily Attendance (Session-based automatic Present/Absent)
  */
 async function getTodayAttendance(req, res, next) {
   try {
     const today = moment().format('YYYY-MM-DD');
-    
-    // 1. Get all staff (technicians and managers)
-    const staff = await User.find({ 
+    const targetDate = req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+      ? req.query.date
+      : today;
+
+    // 1. Get all approved staff (technicians and managers)
+    const staff = await User.find({
       role: { $in: ['technician', 'manager'] },
-      isDeleted: { $ne: true }
-    }).select('name role status isOnline').lean();
+      isDeleted: { $ne: true },
+      isApproved: true,
+    })
+      .select('name role status isOnline employeeCode employeeId mobileNumber phone isApproved')
+      .sort({ name: 1 })
+      .lean();
 
-    // 2. Get today's attendance records
-    const records = await Attendance.find({ date: today }).lean();
-    const recordMap = new Map(records.map(r => [r.userId.toString(), r]));
+    // 2. Get target date's attendance records
+    const records = await Attendance.find({ date: targetDate }).lean();
+    const recordMap = new Map(records.map((r) => [r.userId.toString(), r]));
+    const now = new Date();
 
-    // 3. Merge and identify (Default: Present)
-    const results = staff.map(u => {
+    // 3. Automatic Status Rule: PRESENT only if valid shift loginTime recorded
+    const results = staff.map((u) => {
       const record = recordMap.get(u._id.toString());
-      if (record) {
-        return {
-          id: record._id,
-          userId: u._id,
-          name: u.name,
-          role: u.role,
-          date: today,
-          status: record.status || 'present',
-          loginTime: record.loginTime,
-          logoutTime: record.logoutTime,
-          workingHours: record.workingHours,
-          loginSelfieUrl: record.loginSelfieUrl || '',
-          loginLocation: record.loginLocation || null,
-          logoutSelfieUrl: record.logoutSelfieUrl || '',
-          logoutLocation: record.logoutLocation || null
-        };
-      } else {
-        return {
-          id: `default-present-${u._id}`,
-          userId: u._id,
-          name: u.name,
-          role: u.role,
-          date: today,
-          status: 'present',
-          loginTime: null,
-          logoutTime: null,
-          workingHours: 0,
-          loginSelfieUrl: '',
-          loginLocation: null,
-          logoutSelfieUrl: '',
-          logoutLocation: null
-        };
+      const hasSession = Boolean(record && record.loginTime);
+      const isActiveShift = Boolean(hasSession && !record.logoutTime);
+
+      let totalHours = 0;
+      if (hasSession) {
+        if (record.logoutTime) {
+          totalHours = record.workingHours > 0
+            ? record.workingHours
+            : parseFloat(Math.max(0, (new Date(record.logoutTime) - new Date(record.loginTime)) / 3600000).toFixed(2));
+        } else if (targetDate === today) {
+          totalHours = parseFloat(Math.max(0, (now - new Date(record.loginTime)) / 3600000).toFixed(2));
+        }
       }
+
+      return {
+        id: record?._id || `absent-${u._id}-${targetDate}`,
+        userId: u._id,
+        name: u.name,
+        employeeCode: u.employeeCode || u.employeeId || '',
+        mobileNumber: u.mobileNumber || u.phone || '',
+        role: u.role,
+        date: targetDate,
+        status: hasSession ? 'present' : 'absent',
+        isActiveShift,
+        loginTime: record?.loginTime || null,
+        logoutTime: record?.logoutTime || null,
+        totalHours,
+        workingHours: totalHours,
+        loginSelfieUrl: record?.loginSelfieUrl || '',
+        loginLocation: enrichLocation(record?.loginLocation),
+        logoutSelfieUrl: record?.logoutSelfieUrl || '',
+        logoutLocation: enrichLocation(record?.logoutLocation),
+      };
     });
 
-    return res.json({ success: true, data: results });
+    const presentCount = results.filter((r) => r.status === 'present').length;
+    const activeShiftCount = results.filter((r) => r.isActiveShift).length;
+    const absentCount = results.length - presentCount;
+
+    return res.json({
+      success: true,
+      data: results,
+      summary: {
+        date: targetDate,
+        totalApprovedStaff: results.length,
+        presentCount,
+        activeShiftCount,
+        absentCount,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Admin: Get Monthly Matrix (all approved staff x days 1..daysInMonth)
+ */
+async function getMonthlyMatrix(req, res, next) {
+  try {
+    const nowMoment = moment();
+    const month = Number(req.query.month) || (nowMoment.month() + 1);
+    const year = Number(req.query.year) || nowMoment.year();
+
+    const startOfMonth = moment(`${year}-${String(month).padStart(2, '0')}-01`, 'YYYY-MM-DD');
+    const endOfMonth = startOfMonth.clone().endOf('month');
+    const daysInMonth = endOfMonth.date();
+    const todayStr = nowMoment.format('YYYY-MM-DD');
+
+    const staff = await User.find({
+      role: { $in: ['technician', 'manager'] },
+      isDeleted: { $ne: true },
+      isApproved: true,
+    })
+      .select('name role employeeCode employeeId mobileNumber phone')
+      .sort({ name: 1 })
+      .lean();
+
+    const records = await Attendance.find({
+      date: {
+        $gte: startOfMonth.format('YYYY-MM-DD'),
+        $lte: endOfMonth.format('YYYY-MM-DD'),
+      },
+    }).lean();
+
+    const recordMap = new Map();
+    for (const r of records) {
+      recordMap.set(`${r.userId.toString()}_${r.date}`, r);
+    }
+
+    const matrix = staff.map((u) => {
+      const uid = u._id.toString();
+      const days = {};
+      let presentDays = 0;
+      let absentDays = 0;
+      let totalHours = 0;
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dayKey = String(d).padStart(2, '0');
+        const dateStr = `${year}-${String(month).padStart(2, '0')}-${dayKey}`;
+        const rec = recordMap.get(`${uid}_${dateStr}`);
+        const isFuture = dateStr > todayStr;
+        const hasSession = Boolean(rec && rec.loginTime);
+
+        if (isFuture) {
+          days[dayKey] = { date: dateStr, status: 'future' };
+        } else if (hasSession) {
+          presentDays++;
+          const hrs = rec.workingHours || 0;
+          totalHours += hrs;
+          days[dayKey] = {
+            date: dateStr,
+            status: 'P',
+            loginTime: rec.loginTime,
+            logoutTime: rec.logoutTime || null,
+            totalHours: hrs,
+            loginSelfieUrl: rec.loginSelfieUrl || '',
+            loginLocation: enrichLocation(rec.loginLocation),
+            logoutSelfieUrl: rec.logoutSelfieUrl || '',
+            logoutLocation: enrichLocation(rec.logoutLocation),
+          };
+        } else {
+          absentDays++;
+          days[dayKey] = {
+            date: dateStr,
+            status: 'A',
+          };
+        }
+      }
+
+      return {
+        userId: uid,
+        name: u.name,
+        role: u.role,
+        employeeCode: u.employeeCode || u.employeeId || '',
+        presentDays,
+        absentDays,
+        totalHours: parseFloat(totalHours.toFixed(2)),
+        days,
+      };
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        month,
+        year,
+        daysInMonth,
+        today: todayStr,
+        staff: matrix,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -363,6 +499,7 @@ module.exports = {
   markLogout,
   getTodayAttendance,
   getMonthlyAttendance,
+  getMonthlyMatrix,
   getAttendanceRange,
   handleMarkAttendance,
   handleLogoutAttendance,

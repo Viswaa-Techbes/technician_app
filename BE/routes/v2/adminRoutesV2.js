@@ -7,6 +7,7 @@ const attendanceControllerV2 = require('../../controllers/v2/attendanceControlle
 const { authenticate, requireRoles } = require('../../middlewares/auth');
 const quoteControllerV2 = require('../../controllers/v2/quoteControllerV2');
 const inventoryControllerV2 = require('../../controllers/v2/inventoryControllerV2');
+const kycControllerV2 = require('../../controllers/v2/kycControllerV2');
 
 const router = express.Router();
 
@@ -325,5 +326,13 @@ router.get('/penalties', adminControllerV2.getPenalties);
 router.post('/penalties', adminControllerV2.createPenalty);
 router.patch('/penalties/:id', adminControllerV2.updatePenalty);
 router.delete('/penalties/:id', adminControllerV2.deletePenalty);
+
+// KYC Proofs & Unregistered Approved Candidates
+router.get('/kyc', kycControllerV2.getAllKyc);
+router.get('/kyc/unregistered-approved', adminControllerV2.getUnregisteredApprovedKyc);
+
+// Session-based Attendance & Monthly Matrix
+router.get('/attendance', attendanceControllerV2.getTodayAttendance);
+router.get('/attendance/monthly', attendanceControllerV2.getMonthlyMatrix);
 
 module.exports = router;

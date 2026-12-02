@@ -25,6 +25,7 @@ router.post('/check-out', authenticate, attendanceControllerV2.handleLogoutAtten
 router.get('/today', authenticate, requireRoles('admin'), attendanceControllerV2.getTodayAttendance);
 router.get('/range', authenticate, requireRoles('admin'), attendanceControllerV2.getAttendanceRange);
 router.get('/month', authenticate, requireRoles('admin'), attendanceControllerV2.getMonthlyAttendance);
+router.get('/monthly', authenticate, requireRoles('admin'), attendanceControllerV2.getMonthlyMatrix);
 router.patch('/:id', authenticate, requireRoles('admin'), attendanceControllerV2.updateAttendanceRecord);
 
 // Legacy/Compatibility: GET base returns today's attendance for admin

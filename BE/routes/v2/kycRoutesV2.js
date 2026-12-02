@@ -12,6 +12,7 @@ router.get('/me', requireRoles('technician', 'manager', 'admin'), controller.get
 router.put('/submit', requireRoles('technician'), controller.submitKyc);
 
 // ─── Admin/Manager Routes ─────────────────────────────────────────────────────
+router.get('/admin/all', requireRoles('admin', 'manager'), controller.getAllKyc);
 router.get('/admin/pending', requireRoles('admin', 'manager'), controller.getPendingKyc);
 router.put('/admin/:id/approve', requireRoles('admin', 'manager'), controller.approveKyc);
 router.put('/admin/:id/reject', requireRoles('admin', 'manager'), controller.rejectKyc);

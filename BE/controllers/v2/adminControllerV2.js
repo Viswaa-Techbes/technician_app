@@ -1014,18 +1014,21 @@ async function createUser(req, res, next) {
       `0${normalizedMobile}`,
     ];
 
-    const existingUser = await User.findOne({
-      $or: [
-        { mobileNumber: { $in: mobileVariants } },
-        { phone: { $in: mobileVariants } },
-      ],
-    }).select('+password');
+    const existingUser = req.body.kycId
+      ? await User.findById(req.body.kycId).select('+password')
+      : await User.findOne({
+          $or: [
+            { mobileNumber: { $in: mobileVariants } },
+            { phone: { $in: mobileVariants } },
+          ],
+        }).select('+password');
 
     if (existingUser) {
+      const isLinkingKyc = Boolean(req.body.kycId && existingUser._id.toString() === String(req.body.kycId));
       const isStaff = ['technician', 'manager', 'admin'].includes(existingUser.role);
       const isActiveStaff = isStaff && existingUser.isDeleted !== true && existingUser.employeeStatus !== 'Inactive';
 
-      if (isActiveStaff) {
+      if (isActiveStaff && !isLinkingKyc) {
         return res.status(400).json({
           success: false,
           message: 'MobileNumber already registered or in use.',
@@ -2294,6 +2297,40 @@ async function approveEmployee(req, res, next) {
   }
 }
 
+async function getUnregisteredApprovedKyc(req, res, next) {
+  try {
+    const candidates = await User.find({
+      kycStatus: 'Approved',
+      isDeleted: { $ne: true },
+      $or: [
+        { employeeCode: { $in: [null, ''] } },
+        { employeeCode: { $exists: false } },
+        { isApproved: { $ne: true } },
+        { role: 'client' },
+      ],
+    })
+      .select('name mobileNumber phone email address pincode specialty serviceCategories skills kycStatus profilePhoto')
+      .sort({ updatedAt: -1 })
+      .lean();
+
+    const mapped = candidates.map((c) => ({
+      kycId: c._id.toString(),
+      id: c._id.toString(),
+      fullName: c.name || '',
+      mobileNumber: c.mobileNumber || c.phone || '',
+      email: c.email || '',
+      address: c.address || '',
+      pincode: c.pincode || '',
+      specialty: c.specialty || (Array.isArray(c.serviceCategories) && c.serviceCategories[0]) || '',
+      skills: Array.isArray(c.skills) ? c.skills : [],
+    }));
+
+    return res.json({ success: true, data: mapped });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function getPenalties(req, res, next) {
   try {
     const Penalty = mongoose.models.Penalty || require('../../models/Penalty');
@@ -2478,4 +2515,5 @@ module.exports = {
   createPenalty,
   updatePenalty,
   deletePenalty,
+  getUnregisteredApprovedKyc,
 };

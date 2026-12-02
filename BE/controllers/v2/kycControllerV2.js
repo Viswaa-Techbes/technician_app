@@ -134,6 +134,35 @@ exports.submitKyc = async (req, res) => {
  * @route   GET /api/v2/kyc/admin/pending
  * @access  Private (Admin/Manager)
  */
+exports.getAllKyc = async (req, res) => {
+  try {
+    const rawStatus = String(req.query.status || 'all').toLowerCase();
+    const filter = {
+      role: { $in: ['technician', 'manager'] },
+      isDeleted: { $ne: true },
+    };
+
+    if (rawStatus === 'pending' || rawStatus === 'submitted') {
+      filter.kycStatus = 'Submitted';
+    } else if (rawStatus === 'approved') {
+      filter.kycStatus = 'Approved';
+    } else if (rawStatus === 'rejected') {
+      filter.kycStatus = 'Rejected';
+    } else {
+      filter.kycStatus = { $in: ['Submitted', 'Approved', 'Rejected'] };
+    }
+
+    const list = await User.find(filter)
+      .select('name email mobileNumber phone role kycStatus kycDetails kycDocuments kycRejectionReason createdAt updatedAt skills employeeCode employeeId profilePhoto isApproved address pincode specialty')
+      .sort({ updatedAt: -1 })
+      .lean();
+
+    res.status(200).json({ success: true, count: list.length, data: list });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.getPendingKyc = async (req, res) => {
   try {
     const technicians = await User.find({ role: 'technician', kycStatus: 'Submitted' })
