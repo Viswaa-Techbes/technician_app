@@ -2294,6 +2294,139 @@ async function approveEmployee(req, res, next) {
   }
 }
 
+async function getPenalties(req, res, next) {
+  try {
+    const Penalty = mongoose.models.Penalty || require('../../models/Penalty');
+    const records = await Penalty.find({})
+      .sort({ penaltyDate: -1, createdAt: -1 })
+      .populate('technicianId', 'name mobileNumber phone')
+      .populate('jobId', 'bookingNumber customerName title')
+      .lean();
+
+    const mapped = records.map((p) => ({
+      _id: p._id,
+      id: p._id,
+      technicianId: p.technicianId?._id || p.technicianId || null,
+      technicianName: p.technicianId?.name || 'Unknown Tech',
+      technicianPhone: p.technicianId?.mobileNumber || p.technicianId?.phone || '',
+      jobId: p.jobId?._id || p.jobId || null,
+      bookingNumber: p.jobId?.bookingNumber || '—',
+      customerName: p.jobId?.customerName || '—',
+      reason: p.reason,
+      amount: Number(p.amount) || 0,
+      status: p.status || 'pending',
+      penaltyDate: p.penaltyDate || p.createdAt,
+      createdAt: p.createdAt,
+    }));
+
+    const stats = {
+      totalPenalties: mapped.length,
+      pendingPenalties: mapped.filter((r) => r.status === 'pending').length,
+      totalPenaltyAmount: mapped.reduce((sum, r) => sum + (Number(r.amount) || 0), 0),
+    };
+
+    return res.json({
+      success: true,
+      data: mapped,
+      stats,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createPenalty(req, res, next) {
+  try {
+    const Penalty = mongoose.models.Penalty || require('../../models/Penalty');
+    const { technicianId, jobId, reason, amount } = req.body;
+
+    if (!technicianId) {
+      return res.status(400).json({ success: false, message: 'Technician is required' });
+    }
+    if (!reason || !String(reason).trim()) {
+      return res.status(400).json({ success: false, message: 'Penalty reason is required' });
+    }
+    const numAmount = Number(amount);
+    if (Number.isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Valid positive penalty amount is required' });
+    }
+
+    const tech = await User.findById(technicianId).select('_id name');
+    if (!tech) {
+      return res.status(404).json({ success: false, message: 'Technician not found' });
+    }
+
+    const penalty = await Penalty.create({
+      technicianId,
+      jobId: jobId || null,
+      reason: String(reason).trim(),
+      amount: numAmount,
+      status: 'pending',
+      issuedBy: req.user?.id || null,
+      penaltyDate: new Date(),
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Penalty issued successfully',
+      data: penalty,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updatePenalty(req, res, next) {
+  try {
+    const Penalty = mongoose.models.Penalty || require('../../models/Penalty');
+    const { id } = req.params;
+    const { status, reason, amount } = req.body;
+
+    const update = {};
+    if (status) {
+      if (!['pending', 'deducted', 'waived'].includes(status)) {
+        return res.status(400).json({ success: false, message: 'Invalid penalty status' });
+      }
+      update.status = status;
+      if (status !== 'pending') {
+        update.resolvedBy = req.user?.id || null;
+        update.resolvedAt = new Date();
+      }
+    }
+    if (reason !== undefined) update.reason = String(reason).trim();
+    if (amount !== undefined && !Number.isNaN(Number(amount))) update.amount = Number(amount);
+
+    const updated = await Penalty.findByIdAndUpdate(id, update, { new: true })
+      .populate('technicianId', 'name mobileNumber phone')
+      .populate('jobId', 'bookingNumber customerName title');
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Penalty record not found' });
+    }
+
+    return res.json({
+      success: true,
+      message: `Penalty updated to ${updated.status}`,
+      data: updated,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function deletePenalty(req, res, next) {
+  try {
+    const Penalty = mongoose.models.Penalty || require('../../models/Penalty');
+    const deleted = await Penalty.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Penalty record not found' });
+    }
+    return res.json({ success: true, message: 'Penalty record deleted' });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getBookings,
   getServiceRequests,
@@ -2341,4 +2474,8 @@ module.exports = {
   approveEmployee,
   getSettings,
   updateSettings,
+  getPenalties,
+  createPenalty,
+  updatePenalty,
+  deletePenalty,
 };

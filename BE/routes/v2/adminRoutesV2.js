@@ -320,4 +320,10 @@ router.post('/quotes/:id/convert', quoteControllerV2.convertToBooking);
 router.get('/quotes/:id/invoice', quoteControllerV2.getQuotationInvoice);
 router.get('/quotes/:id/invoice/:paymentType', quoteControllerV2.getQuotationInvoice);
 
+// Technician Penalties
+router.get('/penalties', adminControllerV2.getPenalties);
+router.post('/penalties', adminControllerV2.createPenalty);
+router.patch('/penalties/:id', adminControllerV2.updatePenalty);
+router.delete('/penalties/:id', adminControllerV2.deletePenalty);
+
 module.exports = router;
