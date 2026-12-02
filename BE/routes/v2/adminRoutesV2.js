@@ -222,7 +222,8 @@ router.get('/settings', adminControllerV2.getSettings);
 router.put('/settings', adminControllerV2.updateSettings);
 router.patch('/settings', adminControllerV2.updateSettings);
 router.get('/reviews', adminControllerV2.getReviews);
-router.get('/attendance', adminControllerV2.getAttendance);
+router.get('/attendance', attendanceControllerV2.getTodayAttendance);
+router.get('/attendance/monthly', attendanceControllerV2.getMonthlyMatrix);
 router.get('/addresses', adminControllerV2.getAddresses);
 
 // ─── Dynamic Category & Subcategory Management ────────────────────────────────
@@ -330,9 +331,5 @@ router.delete('/penalties/:id', adminControllerV2.deletePenalty);
 // KYC Proofs & Unregistered Approved Candidates
 router.get('/kyc', kycControllerV2.getAllKyc);
 router.get('/kyc/unregistered-approved', adminControllerV2.getUnregisteredApprovedKyc);
-
-// Session-based Attendance & Monthly Matrix
-router.get('/attendance', attendanceControllerV2.getTodayAttendance);
-router.get('/attendance/monthly', attendanceControllerV2.getMonthlyMatrix);
 
 module.exports = router;
