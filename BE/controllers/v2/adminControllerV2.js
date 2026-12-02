@@ -1150,7 +1150,30 @@ async function createUser(req, res, next) {
       userData.skills = userData.skills.split(',').map((s) => s.trim()).filter(Boolean);
     }
 
+    let linkedKycApp = null;
+    if (req.body.kycId) {
+      const KycApplication = mongoose.models.KycApplication || require('../../models/KycApplication');
+      linkedKycApp = await KycApplication.findById(req.body.kycId);
+      if (linkedKycApp) {
+        userData.kycStatus = 'Approved';
+        userData.kycDocuments = linkedKycApp.kycDocuments;
+        userData.profilePhoto = linkedKycApp.kycDocuments?.selfie?.url || '';
+        userData.kycDetails = {
+          aadhaarNumber: linkedKycApp.aadhaarNumber || '',
+          aadhaarImageFront: linkedKycApp.kycDocuments?.aadhaarFront?.url || '',
+          aadhaarImageBack: linkedKycApp.kycDocuments?.aadhaarBack?.url || '',
+          panNumber: linkedKycApp.panNumber || '',
+          panImage: linkedKycApp.kycDocuments?.panCard?.url || '',
+          signatureImage: linkedKycApp.kycDocuments?.signature?.url || '',
+        };
+      }
+    }
+
     const user = await User.create(userData);
+    if (linkedKycApp) {
+      linkedKycApp.linkedUserId = user._id;
+      await linkedKycApp.save();
+    }
 
     await recordAudit({
       actorId: req.user?.id,
@@ -2299,21 +2322,37 @@ async function approveEmployee(req, res, next) {
 
 async function getUnregisteredApprovedKyc(req, res, next) {
   try {
-    const candidates = await User.find({
-      kycStatus: 'Approved',
-      isDeleted: { $ne: true },
-      $or: [
-        { employeeCode: { $in: [null, ''] } },
-        { employeeCode: { $exists: false } },
-        { isApproved: { $ne: true } },
-        { role: 'client' },
-      ],
-    })
-      .select('name mobileNumber phone email address pincode specialty serviceCategories skills kycStatus profilePhoto')
-      .sort({ updatedAt: -1 })
-      .lean();
+    const KycApplication = mongoose.models.KycApplication || require('../../models/KycApplication');
+    const [candidates, kycApps] = await Promise.all([
+      User.find({
+        kycStatus: 'Approved',
+        isDeleted: { $ne: true },
+        $or: [
+          { employeeCode: { $in: [null, ''] } },
+          { employeeCode: { $exists: false } },
+          { isApproved: { $ne: true } },
+          { role: 'client' },
+        ],
+      })
+        .select('name mobileNumber phone email address pincode specialty serviceCategories skills kycStatus profilePhoto')
+        .sort({ updatedAt: -1 })
+        .lean(),
+      KycApplication.find({ status: 'approved', linkedUserId: null }).sort({ updatedAt: -1 }).lean(),
+    ]);
 
-    const mapped = candidates.map((c) => ({
+    const mappedApps = kycApps.map((a) => ({
+      kycId: a._id.toString(),
+      id: a._id.toString(),
+      fullName: a.fullName || '',
+      mobileNumber: a.mobileNumber || '',
+      email: a.email || '',
+      address: a.address || '',
+      pincode: a.pincode || '',
+      specialty: a.specialty || (Array.isArray(a.skills) && a.skills[0]) || '',
+      skills: Array.isArray(a.skills) ? a.skills : [],
+    }));
+
+    const mappedUsers = candidates.map((c) => ({
       kycId: c._id.toString(),
       id: c._id.toString(),
       fullName: c.name || '',
@@ -2325,7 +2364,7 @@ async function getUnregisteredApprovedKyc(req, res, next) {
       skills: Array.isArray(c.skills) ? c.skills : [],
     }));
 
-    return res.json({ success: true, data: mapped });
+    return res.json({ success: true, data: [...mappedApps, ...mappedUsers] });
   } catch (err) {
     next(err);
   }

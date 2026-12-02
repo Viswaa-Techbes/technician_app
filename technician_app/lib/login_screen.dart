@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'signup_screen.dart';
 import 'main_screen.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'manager_main_screen.dart';
 import 'widgets.dart';
 import 'core/security/rbac_constants.dart' as role_enum;
 import 'screens/kyc_screen.dart';
+import 'screens/kyc_apply_screen.dart';
 import 'screens/approval_required_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -17,7 +17,6 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  String selectedRole = 'Technician';
   final TextEditingController _mobileController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _isSubmitting = false;
@@ -60,8 +59,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 28),
-                  _buildRoleSelector(),
-                  const SizedBox(height: 28),
                   _buildTextField(
                     controller: _mobileController,
                     label: 'Mobile Number',
@@ -98,18 +95,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        "Don't have an account? ",
+                        "New applicant? ",
                         style: TextStyle(color: Colors.grey.shade500),
                       ),
                       GestureDetector(
                         onTap: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => const SignupScreen()),
+                            MaterialPageRoute(builder: (_) => const KycApplyScreen()),
                           );
                         },
                         child: Text(
-                          'Sign Up',
+                          'Apply for KYC',
                           style: TextStyle(
                             color: Colors.blue.shade800,
                             fontWeight: FontWeight.w800,
@@ -167,50 +164,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildRoleSelector() {
-    return Container(
-      height: 60,
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        children: [
-          _buildRoleOption('Manager'),
-          _buildRoleOption('Technician'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRoleOption(String role) {
-    final isSelected = selectedRole == role;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => selectedRole = role),
-        child: Container(
-          decoration: BoxDecoration(
-            color: isSelected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(15),
-            boxShadow: isSelected
-                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4))]
-                : [],
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            role,
-            style: TextStyle(
-              color: isSelected ? Colors.blue.shade900 : Colors.grey.shade600,
-              fontWeight: FontWeight.w800,
-              fontSize: 14,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -300,16 +253,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             password: password,
           );
 
-      final selectedAppRole = _selectedAppRole;
-      if (session.role != selectedAppRole) {
-        ref.read(authProvider.notifier).logout();
-        if (!mounted) return;
-        _showMessage(
-          'This account is registered as ${session.role.name}. Switch the selected role and try again.',
-        );
-        return;
-      }
-
       if (!mounted) return;
 
       Widget nextScreen;
@@ -351,16 +294,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (mounted) {
         setState(() => _isSubmitting = false);
       }
-    }
-  }
-
-  role_enum.Role get _selectedAppRole {
-    switch (selectedRole) {
-      case 'Manager':
-        return role_enum.Role.manager;
-      case 'Technician':
-      default:
-        return role_enum.Role.technician;
     }
   }
 

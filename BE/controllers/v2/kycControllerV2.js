@@ -1,4 +1,138 @@
 const User = require('../../models/User');
+const KycApplication = require('../../models/KycApplication');
+
+function normalizeMobile10(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  return digits;
+}
+
+function mapDocEntry(val) {
+  if (!val) return { url: '', publicId: '', type: '' };
+  if (typeof val === 'string') {
+    return { url: val.trim(), publicId: '', type: val.toLowerCase().endsWith('.pdf') ? 'pdf' : 'image', uploadedAt: new Date() };
+  }
+  return {
+    url: (val.url || '').trim(),
+    publicId: val.publicId || '',
+    type: val.type || ((val.url || '').toLowerCase().endsWith('.pdf') ? 'pdf' : 'image'),
+    uploadedAt: val.uploadedAt || new Date(),
+  };
+}
+
+/**
+ * @desc    Public KYC application submission (no login token required)
+ * @route   POST /api/v2/kyc/apply
+ * @access  Public
+ */
+exports.applyKyc = async (req, res) => {
+  try {
+    const {
+      fullName,
+      name,
+      mobileNumber,
+      phone,
+      email,
+      role,
+      specialty,
+      skills,
+      address,
+      pincode,
+      aadhaarNumber,
+      panNumber,
+      kycDocuments,
+      aadhaarFront,
+      aadhaarBack,
+      selfie,
+      signature,
+      panCard,
+      bankProof,
+    } = req.body;
+
+    const finalName = String(fullName || name || '').trim();
+    const cleanMobile = normalizeMobile10(mobileNumber || phone);
+    if (!finalName) {
+      return res.status(400).json({ success: false, message: 'Full name is required.' });
+    }
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res.status(400).json({ success: false, message: 'Valid 10-digit mobile number is required.' });
+    }
+
+    const variants = [cleanMobile, `+91${cleanMobile}`, `91${cleanMobile}`, `0${cleanMobile}`];
+    const existingActiveStaff = await User.findOne({
+      $or: [{ mobileNumber: { $in: variants } }, { phone: { $in: variants } }],
+      isDeleted: { $ne: true },
+      isApproved: true,
+      role: { $in: ['technician', 'manager', 'admin'] },
+    });
+    if (existingActiveStaff) {
+      return res.status(409).json({
+        success: false,
+        message: 'Mobile number is already registered to an active employee.',
+      });
+    }
+
+    const docs = {
+      aadhaarFront: mapDocEntry(kycDocuments?.aadhaarFront || aadhaarFront),
+      aadhaarBack: mapDocEntry(kycDocuments?.aadhaarBack || aadhaarBack),
+      selfie: mapDocEntry(kycDocuments?.selfie || selfie),
+      signature: mapDocEntry(kycDocuments?.signature || signature),
+      panCard: mapDocEntry(kycDocuments?.panCard || panCard),
+      bankProof: mapDocEntry(kycDocuments?.bankProof || bankProof),
+    };
+
+    if (!docs.aadhaarFront.url || !docs.aadhaarBack.url || !docs.selfie.url || !docs.signature.url) {
+      return res.status(400).json({
+        success: false,
+        message: 'Aadhaar Front, Aadhaar Back, Profile Selfie, and Digital Signature are required.',
+      });
+    }
+
+    const parsedSkills = Array.isArray(skills)
+      ? skills.map((s) => String(s).trim()).filter(Boolean)
+      : typeof skills === 'string'
+        ? skills.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+
+    const safeRole = ['technician', 'manager'].includes(String(role || '').toLowerCase())
+      ? String(role).toLowerCase()
+      : 'technician';
+
+    const payload = {
+      fullName: finalName,
+      mobileNumber: cleanMobile,
+      email: typeof email === 'string' ? email.trim().toLowerCase() : '',
+      role: safeRole,
+      specialty: String(specialty || '').trim(),
+      skills: parsedSkills,
+      address: String(address || '').trim(),
+      pincode: String(pincode || '').trim(),
+      aadhaarNumber: String(aadhaarNumber || '').trim(),
+      panNumber: String(panNumber || '').trim(),
+      kycDocuments: docs,
+      status: 'pending',
+      rejectionReason: '',
+    };
+
+    const existingApp = await KycApplication.findOne({ mobileNumber: cleanMobile, linkedUserId: null });
+    let app;
+    if (existingApp) {
+      Object.assign(existingApp, payload);
+      app = await existingApp.save();
+    } else {
+      app = await KycApplication.create(payload);
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'KYC Application Submitted!',
+      data: app,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
 
 /**
  * @desc    Get current user's KYC details
@@ -134,6 +268,42 @@ exports.submitKyc = async (req, res) => {
  * @route   GET /api/v2/kyc/admin/pending
  * @access  Private (Admin/Manager)
  */
+function formatKycApp(app) {
+  const statusMap = {
+    pending: 'Submitted',
+    approved: 'Approved',
+    rejected: 'Rejected',
+    reupload_requested: 'Rejected',
+  };
+  return {
+    _id: app._id,
+    id: app._id,
+    source: 'kyc_application',
+    name: app.fullName,
+    email: app.email || '',
+    mobileNumber: app.mobileNumber,
+    phone: app.mobileNumber,
+    role: app.role || 'technician',
+    kycStatus: statusMap[app.status] || 'Submitted',
+    kycDetails: {
+      aadhaarNumber: app.aadhaarNumber || '',
+      panNumber: app.panNumber || '',
+      bankDetails: {},
+    },
+    kycDocuments: app.kycDocuments || {},
+    kycRejectionReason: app.rejectionReason || '',
+    skills: app.skills || [],
+    specialty: app.specialty || '',
+    address: app.address || '',
+    pincode: app.pincode || '',
+    profilePhoto: app.kycDocuments?.selfie?.url || '',
+    isApproved: false,
+    linkedUserId: app.linkedUserId || null,
+    createdAt: app.createdAt,
+    updatedAt: app.updatedAt,
+  };
+}
+
 exports.getAllKyc = async (req, res) => {
   try {
     const rawStatus = String(req.query.status || 'all').toLowerCase();
@@ -141,21 +311,31 @@ exports.getAllKyc = async (req, res) => {
       role: { $in: ['technician', 'manager'] },
       isDeleted: { $ne: true },
     };
+    const appFilter = { linkedUserId: null };
 
     if (rawStatus === 'pending' || rawStatus === 'submitted') {
       filter.kycStatus = 'Submitted';
+      appFilter.status = 'pending';
     } else if (rawStatus === 'approved') {
       filter.kycStatus = 'Approved';
+      appFilter.status = 'approved';
     } else if (rawStatus === 'rejected') {
       filter.kycStatus = 'Rejected';
+      appFilter.status = { $in: ['rejected', 'reupload_requested'] };
     } else {
       filter.kycStatus = { $in: ['Submitted', 'Approved', 'Rejected'] };
     }
 
-    const list = await User.find(filter)
-      .select('name email mobileNumber phone role kycStatus kycDetails kycDocuments kycRejectionReason createdAt updatedAt skills employeeCode employeeId profilePhoto isApproved address pincode specialty')
-      .sort({ updatedAt: -1 })
-      .lean();
+    const [users, apps] = await Promise.all([
+      User.find(filter)
+        .select('name email mobileNumber phone role kycStatus kycDetails kycDocuments kycRejectionReason createdAt updatedAt skills employeeCode employeeId profilePhoto isApproved address pincode specialty')
+        .sort({ updatedAt: -1 })
+        .lean(),
+      KycApplication.find(appFilter).sort({ updatedAt: -1 }).lean(),
+    ]);
+
+    const mappedApps = apps.map(formatKycApp);
+    const list = [...mappedApps, ...users].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
     res.status(200).json({ success: true, count: list.length, data: list });
   } catch (error) {
@@ -165,11 +345,16 @@ exports.getAllKyc = async (req, res) => {
 
 exports.getPendingKyc = async (req, res) => {
   try {
-    const technicians = await User.find({ role: 'technician', kycStatus: 'Submitted' })
-      .select('name email mobileNumber kycStatus kycDetails kycDocuments createdAt skills employeeCode profilePhoto isApproved')
-      .sort({ updatedAt: 1 });
+    const [technicians, apps] = await Promise.all([
+      User.find({ role: { $in: ['technician', 'manager'] }, kycStatus: 'Submitted', isDeleted: { $ne: true } })
+        .select('name email mobileNumber kycStatus kycDetails kycDocuments createdAt skills employeeCode profilePhoto isApproved')
+        .sort({ updatedAt: 1 })
+        .lean(),
+      KycApplication.find({ status: 'pending', linkedUserId: null }).sort({ updatedAt: 1 }).lean(),
+    ]);
 
-    res.status(200).json({ success: true, count: technicians.length, data: technicians });
+    const combined = [...apps.map(formatKycApp), ...technicians];
+    res.status(200).json({ success: true, count: combined.length, data: combined });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -183,21 +368,35 @@ exports.getPendingKyc = async (req, res) => {
 exports.approveKyc = async (req, res) => {
   try {
     const technician = await User.findById(req.params.id);
-    if (!technician) {
-      return res.status(404).json({ success: false, message: 'Technician not found' });
+    if (technician) {
+      technician.kycStatus = 'Approved';
+      technician.kycRejectionReason = '';
+      technician.employeeStatus = 'Active';
+      technician.isApproved = true;
+
+      await technician.save();
+
+      return res.status(200).json({
+        success: true,
+        message: 'Technician KYC approved successfully.',
+        data: technician.toSafeObject(),
+      });
     }
 
-    technician.kycStatus = 'Approved';
-    technician.kycRejectionReason = '';
-    technician.employeeStatus = 'Active';
-    technician.isApproved = true;
+    const app = await KycApplication.findById(req.params.id);
+    if (!app) {
+      return res.status(404).json({ success: false, message: 'KYC application not found' });
+    }
+    app.status = 'approved';
+    app.rejectionReason = '';
+    app.reviewedBy = req.user?.id || null;
+    app.reviewedAt = new Date();
+    await app.save();
 
-    await technician.save();
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: 'Technician KYC approved successfully.',
-      data: technician.toSafeObject(),
+      message: 'KYC application approved! Candidate is now available in Employees -> Register Employee.',
+      data: formatKycApp(app),
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -212,25 +411,39 @@ exports.approveKyc = async (req, res) => {
 exports.rejectKyc = async (req, res) => {
   try {
     const { reason } = req.body;
-    
+
     if (!reason) {
       return res.status(400).json({ success: false, message: 'Rejection reason is required.' });
     }
 
     const technician = await User.findById(req.params.id);
-    if (!technician) {
-      return res.status(404).json({ success: false, message: 'Technician not found' });
+    if (technician) {
+      technician.kycStatus = 'Rejected';
+      technician.kycRejectionReason = reason;
+
+      await technician.save();
+
+      return res.status(200).json({
+        success: true,
+        message: 'Technician KYC rejected.',
+        data: technician.toSafeObject(),
+      });
     }
 
-    technician.kycStatus = 'Rejected';
-    technician.kycRejectionReason = reason;
+    const app = await KycApplication.findById(req.params.id);
+    if (!app) {
+      return res.status(404).json({ success: false, message: 'KYC application not found' });
+    }
+    app.status = 'rejected';
+    app.rejectionReason = reason;
+    app.reviewedBy = req.user?.id || null;
+    app.reviewedAt = new Date();
+    await app.save();
 
-    await technician.save();
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: 'Technician KYC rejected.',
-      data: technician.toSafeObject(),
+      message: 'KYC application rejected.',
+      data: formatKycApp(app),
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

@@ -29,8 +29,12 @@ async function authenticate(req, res, next) {
       return res.status(401).json({ success: false, message: 'User account does not exist or has been disabled' });
     }
 
-    const isLogoutRoute = req.originalUrl && req.originalUrl.includes('/logout');
-    if (!isLogoutRoute && ['technician', 'manager'].includes(user.role) && !user.isApproved) {
+    const url = req.originalUrl || '';
+    const isExemptFromApprovalGate =
+      url.includes('/logout') ||
+      url.includes('/upload') ||
+      url.includes('/kyc');
+    if (!isExemptFromApprovalGate && ['technician', 'manager'].includes(user.role) && !user.isApproved) {
       return res.status(403).json({
         success: false,
         code: 'APPROVAL_REQUIRED',

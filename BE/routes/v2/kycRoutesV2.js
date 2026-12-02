@@ -4,7 +4,10 @@ const { authenticate, requireRoles } = require('../../middlewares/auth');
 
 const router = express.Router();
 
-// Authenticate all routes
+// ─── Public Applicant Route (no auth required) ───────────────────────────────
+router.post('/apply', controller.applyKyc);
+
+// Authenticate all remaining routes
 router.use(authenticate);
 
 // ─── Technician Routes ────────────────────────────────────────────────────────
