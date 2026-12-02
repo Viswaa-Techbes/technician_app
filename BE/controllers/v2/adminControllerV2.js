@@ -1078,6 +1078,7 @@ async function createUser(req, res, next) {
       }
       if (req.body.joiningDate) existingUser.joiningDate = new Date(req.body.joiningDate);
       existingUser.isApproved = req.body.isApproved !== undefined ? Boolean(req.body.isApproved) : true;
+      existingUser.createdByAdmin = true;
 
       // Ensure employeeId and employeeCode exist for staff roles
       if (['technician', 'manager', 'admin'].includes(safeRole)) {
@@ -1140,6 +1141,7 @@ async function createUser(req, res, next) {
       userType: 'member',
       employeeStatus: req.body.employeeStatus || 'Active',
       isApproved: req.body.isApproved !== undefined ? Boolean(req.body.isApproved) : true,
+      createdByAdmin: true,
       isDeleted: false,
     };
 
@@ -2320,6 +2322,31 @@ async function approveEmployee(req, res, next) {
   }
 }
 
+async function updateManagerPermissions(req, res, next) {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user || user.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+    const perms = req.body?.managerPermissions || req.body || {};
+    user.managerPermissions = {
+      canAssignJobs: perms.canAssignJobs !== undefined ? Boolean(perms.canAssignJobs) : (user.managerPermissions?.canAssignJobs !== false),
+      canVerifyWork: perms.canVerifyWork !== undefined ? Boolean(perms.canVerifyWork) : (user.managerPermissions?.canVerifyWork !== false),
+      canViewAttendance: perms.canViewAttendance !== undefined ? Boolean(perms.canViewAttendance) : (user.managerPermissions?.canViewAttendance !== false),
+      canApproveExpenses: perms.canApproveExpenses !== undefined ? Boolean(perms.canApproveExpenses) : (user.managerPermissions?.canApproveExpenses !== false),
+      canManageQuotes: perms.canManageQuotes !== undefined ? Boolean(perms.canManageQuotes) : Boolean(user.managerPermissions?.canManageQuotes),
+    };
+    await user.save();
+    return res.json({
+      success: true,
+      message: 'Manager permissions updated successfully',
+      data: user.toSafeObject(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function getUnregisteredApprovedKyc(req, res, next) {
   try {
     const KycApplication = mongoose.models.KycApplication || require('../../models/KycApplication');
@@ -2330,6 +2357,7 @@ async function getUnregisteredApprovedKyc(req, res, next) {
         $or: [
           { employeeCode: { $in: [null, ''] } },
           { employeeCode: { $exists: false } },
+          { createdByAdmin: { $ne: true } },
           { isApproved: { $ne: true } },
           { role: 'client' },
         ],
@@ -2555,4 +2583,5 @@ module.exports = {
   updatePenalty,
   deletePenalty,
   getUnregisteredApprovedKyc,
+  updateManagerPermissions,
 };

@@ -289,6 +289,17 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    createdByAdmin: {
+      type: Boolean,
+      default: false,
+    },
+    managerPermissions: {
+      canAssignJobs: { type: Boolean, default: true },
+      canVerifyWork: { type: Boolean, default: true },
+      canViewAttendance: { type: Boolean, default: true },
+      canApproveExpenses: { type: Boolean, default: true },
+      canManageQuotes: { type: Boolean, default: false },
+    },
     userType: {
       type: String,
       enum: ['member', 'web_user'],
@@ -490,6 +501,14 @@ userSchema.methods.toSafeObject = function toSafeObject() {
     mfaEnabled: this.mfaEnabled !== false,
     isDeleted: Boolean(this.isDeleted),
     isApproved: Boolean(this.isApproved),
+    createdByAdmin: Boolean(this.createdByAdmin),
+    managerPermissions: {
+      canAssignJobs: this.managerPermissions?.canAssignJobs !== false,
+      canVerifyWork: this.managerPermissions?.canVerifyWork !== false,
+      canViewAttendance: this.managerPermissions?.canViewAttendance !== false,
+      canApproveExpenses: this.managerPermissions?.canApproveExpenses !== false,
+      canManageQuotes: Boolean(this.managerPermissions?.canManageQuotes),
+    },
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

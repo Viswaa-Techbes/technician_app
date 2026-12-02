@@ -289,7 +289,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       );
     } catch (error) {
       if (!mounted) return;
-      _showMessage(error.toString());
+      final msg = error.toString();
+      if (msg.contains('APPROVAL_REQUIRED') || msg.contains('Approval Required')) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ApprovalRequiredScreen(
+              mobileNumber: mobileNumber,
+              password: password,
+            ),
+          ),
+        );
+        return;
+      }
+      _showMessage(msg.replaceAll('Exception: ', ''));
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);

@@ -72,6 +72,9 @@ class AuthNotifier extends StateNotifier<User?> {
     final token = backendData['token'] ?? '';
 
     final bool isApproved = backendUser['isApproved'] == true;
+    final rawPerms = backendUser['managerPermissions'] is Map
+        ? Map<String, dynamic>.from(backendUser['managerPermissions'])
+        : <String, dynamic>{};
 
     // Save Today's Date
     final today = DateTime.now().toIso8601String().split('T')[0];
@@ -88,6 +91,13 @@ class AuthNotifier extends StateNotifier<User?> {
       ),
       kycStatus: backendUser['kycStatus'] ?? 'Pending',
       isApproved: isApproved,
+      managerPermissions: {
+        'canAssignJobs': rawPerms['canAssignJobs'] != false,
+        'canVerifyWork': rawPerms['canVerifyWork'] != false,
+        'canViewAttendance': rawPerms['canViewAttendance'] != false,
+        'canApproveExpenses': rawPerms['canApproveExpenses'] != false,
+        'canManageQuotes': rawPerms['canManageQuotes'] == true,
+      },
       token: token,
     );
 

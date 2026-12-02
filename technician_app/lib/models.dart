@@ -309,6 +309,7 @@ class User {
   final Role role;
   final String kycStatus;
   final bool isApproved;
+  final Map<String, bool> managerPermissions;
   final String? token;
 
   const User({
@@ -319,10 +320,18 @@ class User {
     required this.role,
     this.kycStatus = 'Pending',
     this.isApproved = false,
+    this.managerPermissions = const {
+      'canAssignJobs': true,
+      'canVerifyWork': true,
+      'canViewAttendance': true,
+      'canApproveExpenses': true,
+      'canManageQuotes': false,
+    },
     this.token,
   });
 
   factory User.fromMap(Map<String, dynamic> map) {
+    final rawPerms = map['managerPermissions'] is Map ? Map<String, dynamic>.from(map['managerPermissions']) : <String, dynamic>{};
     return User(
       id: map['id']?.toString() ?? '',
       name: map['name']?.toString() ?? 'User',
@@ -334,6 +343,13 @@ class User {
       ),
       kycStatus: map['kycStatus'] ?? 'Pending',
       isApproved: map['isApproved'] == true,
+      managerPermissions: {
+        'canAssignJobs': rawPerms['canAssignJobs'] != false,
+        'canVerifyWork': rawPerms['canVerifyWork'] != false,
+        'canViewAttendance': rawPerms['canViewAttendance'] != false,
+        'canApproveExpenses': rawPerms['canApproveExpenses'] != false,
+        'canManageQuotes': rawPerms['canManageQuotes'] == true,
+      },
       token: map['token'],
     );
   }
@@ -347,6 +363,7 @@ class User {
       'role': role.name,
       'kycStatus': kycStatus,
       'isApproved': isApproved,
+      'managerPermissions': managerPermissions,
       'token': token,
     };
   }

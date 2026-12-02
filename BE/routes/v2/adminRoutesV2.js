@@ -59,6 +59,8 @@ router.put('/employees/:id/reset-password', adminControllerV2.changeUserPassword
 router.put('/employees/:id/password', adminControllerV2.changeUserPassword);
 router.patch('/employees/:id/approve', adminControllerV2.approveEmployee);
 router.post('/employees/:id/approve', adminControllerV2.approveEmployee);
+router.patch('/employees/:id/permissions', adminControllerV2.updateManagerPermissions);
+router.patch('/users/:id/permissions', adminControllerV2.updateManagerPermissions);
 router.patch('/users/:id/approve', adminControllerV2.approveEmployee);
 router.post('/users/:id/approve', adminControllerV2.approveEmployee);
 

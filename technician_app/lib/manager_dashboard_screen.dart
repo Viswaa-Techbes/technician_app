@@ -8,6 +8,8 @@ import 'project_detail_screen.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/reviews/screens/manager_reviews_screen.dart';
 import 'field_map_screen.dart';
+import 'expenses_screen.dart';
+import 'services/shift_attendance_helper.dart';
 import 'providers/live_technicians_provider.dart';
 import 'providers/job_providers.dart';
 
@@ -31,6 +33,20 @@ class ManagerDashboardScreen extends ConsumerWidget {
   }
 
   Widget _buildContent(BuildContext context, String userName, List<Job> jobs, WidgetRef ref) {
+    final session = ref.watch(authProvider);
+    final perms = session?.managerPermissions ?? const {
+      'canAssignJobs': true,
+      'canVerifyWork': true,
+      'canViewAttendance': true,
+      'canApproveExpenses': true,
+      'canManageQuotes': false,
+    };
+    final canAssign = perms['canAssignJobs'] != false;
+    final canVerify = perms['canVerifyWork'] != false;
+    final canViewTeam = perms['canViewAttendance'] != false;
+    final canExpenses = perms['canApproveExpenses'] != false;
+    final canQuotes = perms['canManageQuotes'] == true;
+
     final summary = {
       'total': jobs.length,
       'active': jobs.where((j) => j.status == JobStatus.started || j.status == JobStatus.workUploaded || j.status == JobStatus.completionRequested || j.status == JobStatus.approvedByManager || j.status == JobStatus.paymentPending).length,
@@ -56,39 +72,130 @@ class ManagerDashboardScreen extends ConsumerWidget {
                   summary['completed'] as int,
                   summary['revenue'] as String,
                 ),
+                const SizedBox(height: 24),
+                _buildSectionHeader("SHIFT ATTENDANCE (SELFIE + GPS)"),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          final ok = await ShiftAttendanceHelper.captureAndSubmitShift(
+                            context: context,
+                            ref: ref,
+                            isStarting: true,
+                          );
+                          if (ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Manager shift started!'), backgroundColor: Color(0xFF16A34A)),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text('Start Shift', style: TextStyle(fontWeight: FontWeight.w800)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E3A8A),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final ok = await ShiftAttendanceHelper.captureAndSubmitShift(
+                            context: context,
+                            ref: ref,
+                            isStarting: false,
+                          );
+                          if (ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Manager shift ended!'), backgroundColor: Color(0xFFEA580C)),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.logout_rounded, size: 18),
+                        label: const Text('End Shift', style: TextStyle(fontWeight: FontWeight.w800)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFEA580C),
+                          side: const BorderSide(color: Color(0xFFFED7AA)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (canViewTeam) ...[
+                  const SizedBox(height: 28),
+                  _buildSectionHeader("TEAM STATUS & LIVE TRACKING"),
+                  const SizedBox(height: 16),
+                  const LiveLocationCard(),
+                ],
                 const SizedBox(height: 32),
-                _buildSectionHeader("LIVE TRACKING"),
-                const SizedBox(height: 16),
-                const LiveLocationCard(),
-                const SizedBox(height: 32),
-                _buildSectionHeader("CRITICAL ACTIONS"),
+                _buildSectionHeader("MANAGER MODULES"),
                 const SizedBox(height: 16),
                 Column(
                   children: [
-                    _buildActionCard(
-                      context,
-                      "Completion Requests",
-                      "${summary['pendingApproval']} technicians waiting for approval",
-                      Icons.pending_actions_rounded,
-                      const Color(0xFF8B5CF6),
-                      () => Navigator.push(
+                    if (canVerify) ...[
+                      _buildActionCard(
                         context,
-                        MaterialPageRoute(builder: (context) => const CompletionRequestsScreen()),
+                        "Proof Verification & Completions",
+                        "${summary['pendingApproval']} technicians waiting for approval",
+                        Icons.pending_actions_rounded,
+                        const Color(0xFF8B5CF6),
+                        () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const CompletionRequestsScreen()),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildActionCard(
-                      context,
-                      "Assign New Project",
-                      "Create and dispatch a new project",
-                      Icons.add_task_rounded,
-                      const Color(0xFF1E3A8A),
-                      () => Navigator.push(
+                      const SizedBox(height: 12),
+                    ],
+                    if (canAssign) ...[
+                      _buildActionCard(
                         context,
-                        MaterialPageRoute(builder: (context) => const AssignJobScreen()),
+                        "Dispatch & Assign Jobs",
+                        "Create and dispatch a new project",
+                        Icons.add_task_rounded,
+                        const Color(0xFF1E3A8A),
+                        () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const AssignJobScreen()),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 12),
+                    ],
+                    if (canExpenses) ...[
+                      _buildActionCard(
+                        context,
+                        "Expenses & Travel Allowance",
+                        "Review field expenses & trip logs",
+                        Icons.receipt_long_rounded,
+                        const Color(0xFF0D9488),
+                        () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const ExpensesScreen()),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (canQuotes) ...[
+                      _buildActionCard(
+                        context,
+                        "Quote Management Enabled",
+                        "Quotation review access granted by Admin",
+                        Icons.request_quote_rounded,
+                        const Color(0xFF2563EB),
+                        () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Quote Management access is enabled on your Manager account.')),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     _buildActionCard(
                       context,
                       "Technician Reviews",
