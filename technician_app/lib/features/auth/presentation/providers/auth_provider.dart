@@ -122,15 +122,18 @@ class AuthNotifier extends StateNotifier<User?> {
   Future<User> register({
     String name = '',
     required String mobileNumber,
+    String email = '',
     required String password,
     required Role role,
   }) async {
+    final trimmedEmail = email.trim();
     final res = await http.post(
       Uri.parse("$_baseUrl/auth/register"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
         'name': name.trim(),
         'mobileNumber': mobileNumber.trim(),
+        if (trimmedEmail.isNotEmpty) 'email': trimmedEmail,
         'password': password,
         'role': role.name,
       }),
@@ -189,15 +192,16 @@ class AuthNotifier extends StateNotifier<User?> {
     if (res.statusCode == 200 && body['success'] == true) {
       final userJson = body['user'] ?? body['data'] ?? {};
       final approved = userJson['isApproved'] == true;
-      if (approved && state != null) {
+      final latestKycStatus = userJson['kycStatus']?.toString() ?? state?.kycStatus ?? 'Pending';
+      if (state != null) {
         final updated = User(
           id: state!.id,
           name: userJson['name']?.toString() ?? state!.name,
           mobileNumber: state!.mobileNumber,
           email: userJson['email']?.toString() ?? state!.email,
           role: state!.role,
-          kycStatus: userJson['kycStatus']?.toString() ?? state!.kycStatus,
-          isApproved: true,
+          kycStatus: latestKycStatus,
+          isApproved: approved,
           token: state!.token,
         );
         await _persistSession(updated);
@@ -206,6 +210,24 @@ class AuthNotifier extends StateNotifier<User?> {
       return approved;
     }
     return false;
+  }
+
+  Future<void> updateKycStatus(String newStatus) async {
+    if (state != null) {
+      final updated = User(
+        id: state!.id,
+        name: state!.name,
+        mobileNumber: state!.mobileNumber,
+        email: state!.email,
+        role: state!.role,
+        kycStatus: newStatus,
+        isApproved: state!.isApproved,
+        managerPermissions: state!.managerPermissions,
+        token: state!.token,
+      );
+      await _persistSession(updated);
+      state = updated;
+    }
   }
 
   Future<void> markApprovalRequired() async {

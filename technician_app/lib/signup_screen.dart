@@ -19,6 +19,7 @@ class SignupScreen extends ConsumerStatefulWidget {
 class _SignupScreenState extends ConsumerState<SignupScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _mobileController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _confirmPasswordController = TextEditingController();
 
@@ -29,6 +30,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   void dispose() {
     _nameController.dispose();
     _mobileController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -87,6 +89,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 label: "Mobile Number",
                 icon: Icons.phone_android_rounded,
                 hint: "Enter your mobile number",
+              ),
+              const SizedBox(height: 20),
+              _buildTextField(
+                controller: _emailController,
+                label: "Email (Optional)",
+                icon: Icons.email_outlined,
+                hint: "Enter your email address",
               ),
               const SizedBox(height: 20),
               _buildRoleDropdown(),
@@ -307,23 +316,29 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       final session = await ref.read(authProvider.notifier).register(
             name: name,
             mobileNumber: mobileNumber,
+            email: _emailController.text.trim(),
             password: password,
             role: _selectedAppRole,
           );
 
       if (!mounted) return;
 
+      final kycLower = session.kycStatus.trim().toLowerCase();
       Widget nextScreen;
       if (!session.isApproved &&
           (session.role == Role.technician || session.role == Role.manager)) {
-        nextScreen = ApprovalRequiredScreen(
-          mobileNumber: mobileNumber,
-          password: password,
-        );
+        if (kycLower == 'pending' || kycLower == 'rejected' || kycLower.isEmpty) {
+          nextScreen = const KycScreen();
+        } else {
+          nextScreen = ApprovalRequiredScreen(
+            mobileNumber: mobileNumber,
+            password: password,
+          );
+        }
       } else if (session.role == Role.manager) {
         nextScreen = const ManagerMainScreen();
       } else {
-        if (session.kycStatus != 'Approved') {
+        if (kycLower != 'approved') {
           nextScreen = const KycScreen();
         } else {
           nextScreen = const MainScreen();

@@ -8,6 +8,7 @@ import 'dart:async';
 
 import '../services/api_service.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
+import 'approval_required_screen.dart';
 
 class KycScreen extends ConsumerStatefulWidget {
   const KycScreen({super.key});
@@ -30,6 +31,9 @@ class _KycScreenState extends ConsumerState<KycScreen> {
   final _ifscController = TextEditingController();
   final _bankNameController = TextEditingController();
   final _skillsController = TextEditingController();
+  final _specialtyController = TextEditingController();
+  final _addressController = TextEditingController();
+  final _pincodeController = TextEditingController();
 
   // Document objects and URLs
   String? _aadhaarFrontUrl;
@@ -110,6 +114,9 @@ class _KycScreenState extends ConsumerState<KycScreen> {
           
           final skills = data['skills'] as List<dynamic>? ?? [];
           _skillsController.text = skills.join(', ');
+          _specialtyController.text = data['specialty']?.toString() ?? '';
+          _addressController.text = data['address']?.toString() ?? '';
+          _pincodeController.text = data['pincode']?.toString() ?? '';
         });
       }
     } catch (e) {
@@ -253,6 +260,9 @@ class _KycScreenState extends ConsumerState<KycScreen> {
           "ifscCode": _ifscController.text,
           "bankName": _bankNameController.text
         },
+        "specialty": _specialtyController.text.trim(),
+        "address": _addressController.text.trim(),
+        "pincode": _pincodeController.text.trim(),
         "skills": _skillsController.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
         "kycDocuments": {
           "aadhaarFront": _aadhaarFrontDoc,
@@ -270,10 +280,15 @@ class _KycScreenState extends ConsumerState<KycScreen> {
       }, body: json.encode(body));
 
       if (response.statusCode == 200) {
+        await ref.read(authProvider.notifier).updateKycStatus('Submitted');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('KYC Submitted Successfully')));
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const ApprovalRequiredScreen()),
+            (route) => false,
+          );
         }
-        _fetchKycStatus();
       } else {
         throw Exception(json.decode(response.body)['message'] ?? 'Submission failed');
       }
@@ -387,9 +402,28 @@ class _KycScreenState extends ConsumerState<KycScreen> {
                 const Text("Professional Details", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const Divider(),
                 TextField(
+                  controller: _specialtyController,
+                  decoration: const InputDecoration(labelText: 'Primary Specialty', hintText: 'e.g. CCTV Technician, Electrician'),
+                  enabled: !readOnly,
+                ),
+                const SizedBox(height: 12),
+                TextField(
                   controller: _skillsController, 
                   decoration: const InputDecoration(labelText: 'Skills (comma separated)', hintText: 'CCTV, Networking, Intercom'), 
                   enabled: !readOnly
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _addressController,
+                  decoration: const InputDecoration(labelText: 'Address'),
+                  enabled: !readOnly,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _pincodeController,
+                  decoration: const InputDecoration(labelText: 'Pincode'),
+                  keyboardType: TextInputType.number,
+                  enabled: !readOnly,
                 ),
                 const SizedBox(height: 16),
                 _buildDocUploader("Digital Signature", _signatureDoc, (doc) => setState(() => _signatureDoc = doc)),

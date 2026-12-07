@@ -6,7 +6,7 @@ import 'manager_main_screen.dart';
 import 'widgets.dart';
 import 'core/security/rbac_constants.dart' as role_enum;
 import 'screens/kyc_screen.dart';
-import 'screens/kyc_apply_screen.dart';
+import 'signup_screen.dart';
 import 'screens/approval_required_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -95,18 +95,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        "New applicant? ",
+                        "Don't have an account? ",
                         style: TextStyle(color: Colors.grey.shade500),
                       ),
                       GestureDetector(
                         onTap: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => const KycApplyScreen()),
+                            MaterialPageRoute(builder: (_) => const SignupScreen()),
                           );
                         },
                         child: Text(
-                          'Apply for KYC',
+                          'Sign Up',
                           style: TextStyle(
                             color: Colors.blue.shade800,
                             fontWeight: FontWeight.w800,
@@ -255,17 +255,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
       if (!mounted) return;
 
+      final kycLower = session.kycStatus.trim().toLowerCase();
       Widget nextScreen;
       if (!session.isApproved &&
           (session.role == role_enum.Role.technician || session.role == role_enum.Role.manager)) {
-        nextScreen = ApprovalRequiredScreen(
-          mobileNumber: mobileNumber,
-          password: password,
-        );
+        if (kycLower == 'pending' || kycLower == 'rejected' || kycLower.isEmpty) {
+          nextScreen = const KycScreen();
+        } else {
+          nextScreen = ApprovalRequiredScreen(
+            mobileNumber: mobileNumber,
+            password: password,
+          );
+        }
       } else if (session.role == role_enum.Role.manager) {
         nextScreen = const ManagerMainScreen();
       } else {
-        if (session.kycStatus != 'Approved') {
+        if (kycLower != 'approved') {
           nextScreen = const KycScreen();
         } else {
           nextScreen = const MainScreen();

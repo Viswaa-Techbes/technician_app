@@ -51,6 +51,15 @@ class _ApprovalRequiredScreenState extends ConsumerState<ApprovalRequiredScreen>
           return;
         }
       }
+      final currentKyc = ref.read(authProvider)?.kycStatus.trim().toLowerCase() ?? '';
+      if (currentKyc == 'rejected') {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const KycScreen()),
+          (route) => false,
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Your account is still pending Admin verification.'),
@@ -114,7 +123,7 @@ class _ApprovalRequiredScreenState extends ConsumerState<ApprovalRequiredScreen>
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Your Technician / Manager account is currently awaiting Admin verification and approval. You will be able to access jobs and dashboard once approved.',
+                  'KYC Submitted! Your account is awaiting Admin verification. You will be able to access jobs and dashboard once approved.',
                   style: TextStyle(
                     fontSize: 15,
                     height: 1.5,
