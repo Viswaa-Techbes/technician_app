@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io';
 
 import '../services/api_service.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
@@ -51,6 +53,7 @@ class _KycScreenState extends ConsumerState<KycScreen> {
   Map<String, dynamic>? _selfieDoc;
 
   String _uploadProgressText = "";
+  final ImagePicker _imagePicker = ImagePicker();
 
   @override
   void initState() {
@@ -128,18 +131,105 @@ class _KycScreenState extends ConsumerState<KycScreen> {
     }
   }
 
-  Future<Map<String, dynamic>?> _uploadDocument(String fieldName) async {
-    try {
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
+  Future<String?> _pickDocumentOrPhoto(String fieldName, {bool isSelfie = false}) async {
+    if (isSelfie) {
+      final XFile? photo = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.front,
+        imageQuality: 85,
+      );
+      return photo?.path;
+    }
+
+    final String? choice = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Text(
+                    'Upload $fieldName',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFE0F2FE),
+                    child: Icon(Icons.camera_alt_rounded, color: Color(0xFF0284C7)),
+                  ),
+                  title: const Text('Take Live Photo (Camera)', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Capture directly with rear camera'),
+                  onTap: () => Navigator.pop(sheetContext, 'camera'),
+                ),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFDCFCE7),
+                    child: Icon(Icons.photo_library_rounded, color: Color(0xFF16A34A)),
+                  ),
+                  title: const Text('Choose from Gallery', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Select an existing image from photos'),
+                  onTap: () => Navigator.pop(sheetContext, 'gallery'),
+                ),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFFEF3C7),
+                    child: Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFD97706)),
+                  ),
+                  title: const Text('Upload PDF / Document File', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Browse PDF, JPG, or PNG files'),
+                  onTap: () => Navigator.pop(sheetContext, 'file'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (choice == null) return null;
+
+    if (choice == 'camera') {
+      final XFile? photo = await _imagePicker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.rear,
+        imageQuality: 85,
+      );
+      return photo?.path;
+    } else if (choice == 'gallery') {
+      final XFile? image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      return image?.path;
+    } else {
+      final FilePickerResult? result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
       );
       if (result == null || result.files.isEmpty) return null;
-      final file = result.files.first;
+      return result.files.first.path;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _uploadDocument(String fieldName, {bool isSelfie = false}) async {
+    try {
+      final filePath = await _pickDocumentOrPhoto(fieldName, isSelfie: isSelfie);
+      if (filePath == null || filePath.isEmpty) return null;
 
       // Validate file size (10 MB limit)
       const int maxSizeBytes = 10 * 1024 * 1024;
-      if (file.size > maxSizeBytes) {
+      final fileSize = await File(filePath).length();
+      if (fileSize > maxSizeBytes) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('File size exceeds the 10MB limit.')),
@@ -147,9 +237,6 @@ class _KycScreenState extends ConsumerState<KycScreen> {
         }
         return null;
       }
-
-      final filePath = file.path;
-      if (filePath == null) return null;
 
       final session = ref.read(authProvider);
       final api = ref.read(apiServiceProvider);
@@ -301,7 +388,7 @@ class _KycScreenState extends ConsumerState<KycScreen> {
     }
   }
 
-  Widget _buildDocUploader(String title, Map<String, dynamic>? doc, Function(Map<String, dynamic>?) onUploaded) {
+  Widget _buildDocUploader(String title, Map<String, dynamic>? doc, Function(Map<String, dynamic>?) onUploaded, {bool isSelfie = false}) {
     final url = doc?['url'];
     final isPdf = doc?['type'] == 'pdf' || (url != null && url.toLowerCase().endsWith('.pdf'));
 
@@ -312,7 +399,7 @@ class _KycScreenState extends ConsumerState<KycScreen> {
         const SizedBox(height: 8),
         InkWell(
           onTap: _kycStatus == 'Approved' || _kycStatus == 'Submitted' ? null : () async {
-            final uploadedDoc = await _uploadDocument(title);
+            final uploadedDoc = await _uploadDocument(title, isSelfie: isSelfie);
             if (uploadedDoc != null) onUploaded(uploadedDoc);
           },
           child: Container(
@@ -335,8 +422,45 @@ class _KycScreenState extends ConsumerState<KycScreen> {
                           ],
                         ),
                       )
-                    : Image.network(url, fit: BoxFit.contain))
-                : const Center(child: Icon(Icons.upload_file, color: Colors.grey)),
+                    : Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.network(url, fit: BoxFit.contain),
+                          if (isSelfie && _kycStatus != 'Approved' && _kycStatus != 'Submitted')
+                            Positioned(
+                              right: 8,
+                              bottom: 8,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Text(
+                                  'Tap to Retake',
+                                  style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ))
+                : Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isSelfie ? Icons.camera_front_rounded : Icons.add_a_photo_outlined,
+                          color: Colors.grey.shade600,
+                          size: 32,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          isSelfie ? 'Tap to Take Live Selfie' : 'Take Photo, Gallery or PDF',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                  ),
           ),
         ),
         const SizedBox(height: 16),
@@ -396,7 +520,7 @@ class _KycScreenState extends ConsumerState<KycScreen> {
                 const SizedBox(height: 24),
                 const Text("Selfie", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const Divider(),
-                _buildDocUploader("Selfie Image", _selfieDoc, (doc) => setState(() => _selfieDoc = doc)),
+                _buildDocUploader("Selfie Image", _selfieDoc, (doc) => setState(() => _selfieDoc = doc), isSelfie: true),
                 
                 const SizedBox(height: 24),
                 const Text("Professional Details", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
