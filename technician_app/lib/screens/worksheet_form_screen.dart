@@ -348,7 +348,7 @@ class _WorksheetFormScreenState extends ConsumerState<WorksheetFormScreen> {
 
   Future<void> _submitWorksheet() async {
     // Final Validations before submitting worksheet
-    if (!_completionOtpVerified) {
+    if (widget.job.isCustomerPortalOtpRequired && !_completionOtpVerified) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Validation error: Customer OTP verification is mandatory.'), backgroundColor: Colors.red),
       );
@@ -785,7 +785,8 @@ class _WorksheetFormScreenState extends ConsumerState<WorksheetFormScreen> {
   }
 
   Widget _buildStepSignature() {
-    if (!_completionOtpVerified) {
+    final bool otpRequired = widget.job.isCustomerPortalOtpRequired;
+    if (otpRequired && !_completionOtpVerified) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -872,11 +873,14 @@ class _WorksheetFormScreenState extends ConsumerState<WorksheetFormScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(color: const Color(0xFFECFDF5), borderRadius: BorderRadius.circular(8)),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.check, size: 14, color: Color(0xFF10B981)),
-                  SizedBox(width: 4),
-                  Text('OTP Verified', style: TextStyle(color: Color(0xFF065F46), fontSize: 11, fontWeight: FontWeight.bold)),
+                  const Icon(Icons.check, size: 14, color: Color(0xFF10B981)),
+                  const SizedBox(width: 4),
+                  Text(
+                    otpRequired ? 'OTP Verified' : 'Direct Work Order (OTP Skipped)',
+                    style: const TextStyle(color: Color(0xFF065F46), fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
                 ],
               ),
             ),
@@ -1042,7 +1046,7 @@ class _WorksheetFormScreenState extends ConsumerState<WorksheetFormScreen> {
             child: ElevatedButton(
               onPressed: () {
                 if (_currentStep == 5) {
-                  if (!_completionOtpVerified) {
+                  if (widget.job.isCustomerPortalOtpRequired && !_completionOtpVerified) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Please verify the Customer Completion OTP first.'), backgroundColor: Colors.orange),
                     );

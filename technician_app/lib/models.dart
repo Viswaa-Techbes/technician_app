@@ -54,6 +54,35 @@ class Job {
   final String? verificationNote;
   final List<String>? beforePhotos;
   final List<String>? afterPhotos;
+  final String bookingSource;
+  final bool requiresCustomerPortalOtp;
+  final String? leadTechnicianId;
+  final List<Map<String, dynamic>> assignedTechnicians;
+
+  bool get isCustomerPortalOtpRequired =>
+      requiresCustomerPortalOtp && bookingSource != 'admin';
+
+  bool isLeadTechnician(String? currentUserId) {
+    if (currentUserId == null || currentUserId.isEmpty) return true;
+    if (leadTechnicianId != null && leadTechnicianId!.isNotEmpty) {
+      return leadTechnicianId == currentUserId;
+    }
+    if (assignedTechnicians.isNotEmpty) {
+      final leadEntry = assignedTechnicians.cast<Map<String, dynamic>?>().firstWhere(
+            (m) => m?['role'] == 'lead',
+            orElse: () => null,
+          );
+      if (leadEntry != null) {
+        final tid = leadEntry['technicianId'];
+        final idStr = tid is Map ? (tid['_id'] ?? tid['id'] ?? '').toString() : (tid ?? '').toString();
+        if (idStr.isNotEmpty) return idStr == currentUserId;
+      }
+    }
+    if (technicianId != null && technicianId!.isNotEmpty) {
+      return technicianId == currentUserId;
+    }
+    return true;
+  }
 
   const Job({
     required this.id,
@@ -88,6 +117,10 @@ class Job {
     this.verificationNote,
     this.beforePhotos,
     this.afterPhotos,
+    this.bookingSource = 'customer_portal',
+    this.requiresCustomerPortalOtp = true,
+    this.leadTechnicianId,
+    this.assignedTechnicians = const [],
   });
 
   Job copyWith({
@@ -123,6 +156,10 @@ class Job {
     String? verificationNote,
     List<String>? beforePhotos,
     List<String>? afterPhotos,
+    String? bookingSource,
+    bool? requiresCustomerPortalOtp,
+    String? leadTechnicianId,
+    List<Map<String, dynamic>>? assignedTechnicians,
   }) {
     return Job(
       id: id ?? this.id,
@@ -157,6 +194,10 @@ class Job {
       verificationNote: verificationNote ?? this.verificationNote,
       beforePhotos: beforePhotos ?? this.beforePhotos,
       afterPhotos: afterPhotos ?? this.afterPhotos,
+      bookingSource: bookingSource ?? this.bookingSource,
+      requiresCustomerPortalOtp: requiresCustomerPortalOtp ?? this.requiresCustomerPortalOtp,
+      leadTechnicianId: leadTechnicianId ?? this.leadTechnicianId,
+      assignedTechnicians: assignedTechnicians ?? this.assignedTechnicians,
     );
   }
 
@@ -192,6 +233,20 @@ class Job {
     final technician = data['assignedTechnician'];
     final manager = data['assignedManager'];
 
+    final leadRaw = data['leadTechnicianId'];
+    final resolvedLeadId = leadRaw is Map<String, dynamic>
+        ? (leadRaw['_id'] ?? leadRaw['id'])?.toString()
+        : leadRaw?.toString();
+    final rawTeam = data['assignedTechnicians'];
+    final parsedTeam = rawTeam is List
+        ? rawTeam.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : <Map<String, dynamic>>[];
+    final parsedSource = (data['bookingSource'] as String?) ??
+        (data['isAdminCreated'] == true ? 'admin' : 'customer_portal');
+    final parsedRequiresOtp = data['requiresCustomerPortalOtp'] is bool
+        ? data['requiresCustomerPortalOtp'] as bool
+        : (parsedSource != 'admin' && data['isAdminCreated'] != true);
+
     return Job(
       id: id,
       serviceName: data['serviceName'] ?? data['title'] ?? 'Field Service',
@@ -219,6 +274,10 @@ class Job {
       verificationNote: data['verificationNote'] as String?,
       beforePhotos: data['beforePhotos'] != null ? List<String>.from(data['beforePhotos']) : null,
       afterPhotos: data['afterPhotos'] != null ? List<String>.from(data['afterPhotos']) : null,
+      bookingSource: parsedSource,
+      requiresCustomerPortalOtp: parsedRequiresOtp,
+      leadTechnicianId: resolvedLeadId,
+      assignedTechnicians: parsedTeam,
     );
   }
 }

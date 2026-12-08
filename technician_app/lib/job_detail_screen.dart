@@ -18,6 +18,7 @@ import 'services/offline_sync_service.dart';
 import 'services/connectivity_service.dart';
 import 'location_service.dart';
 import 'widgets/trip_meter_widget.dart';
+import 'features/auth/presentation/providers/auth_provider.dart';
 import 'dart:math' as math;
 
 class JobDetailScreen extends ConsumerStatefulWidget {
@@ -217,11 +218,13 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                             const SizedBox(height: 32),
                             _buildAdminVerificationBanner(),
                             _buildDispatchNoteBanner(),
+                            _buildTeamBanner(),
                             if (_currentStatus == JobStatus.accepted ||
                                 _currentStatus == JobStatus.travelling ||
                                 _currentStatus == JobStatus.arrived ||
                                 _currentStatus == JobStatus.working ||
-                                _currentStatus == JobStatus.started)
+                                _currentStatus == JobStatus.started ||
+                                _currentStatus == JobStatus.workUploaded)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 16),
                                 child: TripMeterWidget(
@@ -1128,6 +1131,68 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     );
   }
 
+  Widget _buildTeamBanner() {
+    final team = widget.job.assignedTechnicians;
+    if (team.length <= 1) return const SizedBox.shrink();
+    final currentUserId = ref.watch(authProvider)?.id;
+    final isLead = widget.job.isLeadTechnician(currentUserId);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEEF2FF),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFC7D2FE)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.groups_rounded, color: Color(0xFF4F46E5), size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'ASSIGNED TEAM (${team.length}) · ${isLead ? "YOU ARE LEAD" : "TEAM MEMBER"}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF3730A3),
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: team.map((m) {
+              final name = (m['name'] ?? 'Technician').toString();
+              final role = (m['role'] ?? 'member').toString();
+              final isMemberLead = role == 'lead';
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: isMemberLead ? const Color(0xFF4F46E5) : Colors.white,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: isMemberLead ? const Color(0xFF4F46E5) : const Color(0xFFC7D2FE)),
+                ),
+                child: Text(
+                  isMemberLead ? '★ $name (Lead)' : name,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isMemberLead ? Colors.white : const Color(0xFF3730A3),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAttachmentsList() {
     final files = widget.job.fileAttachments ?? [];
     if (files.isEmpty) {
@@ -1846,6 +1911,33 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
         );
 
       case JobStatus.workUploaded:
+        final currentUserId = ref.watch(authProvider)?.id;
+        final isLead = widget.job.isLeadTechnician(currentUserId);
+        if (!isLead) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+            ),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.shield_outlined, color: Color(0xFFD97706), size: 20),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    "Only the Lead Technician can complete and close this job.",
+                    style: TextStyle(color: Color(0xFF92400E), fontWeight: FontWeight.w700, fontSize: 13),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
         return Row(
           children: [
             Expanded(
@@ -1865,10 +1957,23 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: CustomButton(
-                label: "COMPLETE (OTP)",
+                label: widget.job.isCustomerPortalOtpRequired
+                    ? "COMPLETE (OTP)"
+                    : "COMPLETE JOB & SUBMIT PROOF",
                 onPressed: () async {
                   try {
                     final api = ref.read(apiServiceProvider);
+                    if (!widget.job.isCustomerPortalOtpRequired) {
+                      await api.completeJob(widget.job.id);
+                      _pauseTimer();
+                      if (!mounted) return;
+                      setState(() => _currentStatus = JobStatus.completed);
+                      ref.invalidate(jobsProvider(null));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('🎉 Job completed & proof submitted!'), backgroundColor: Colors.green),
+                      );
+                      return;
+                    }
                     final res = await api.requestCompleteOtp(widget.job.id);
                     final devOtp = res['otp'] as String?;
                     final otpInput = await _showOtpDialog('complete', devOtp);
@@ -1883,6 +1988,7 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                       );
                     }
                   } catch (e) {
+                    if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text('Failed to complete job: $e'), backgroundColor: Colors.red),
                     );

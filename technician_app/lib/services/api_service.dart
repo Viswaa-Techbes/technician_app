@@ -601,6 +601,23 @@ class ApiService {
     return json;
   }
 
+  Future<Map<String, dynamic>> completeJob(String jobId, {String? otp, String? workSummary}) async {
+    debugPrint('[ApiService] POST $baseUrl/api/v2/jobs/$jobId/complete');
+    final body = <String, dynamic>{};
+    if (otp != null && otp.isNotEmpty) body['otp'] = otp;
+    if (workSummary != null && workSummary.isNotEmpty) body['workSummary'] = workSummary;
+    final res = await http.post(
+      Uri.parse("$baseUrl/api/v2/jobs/$jobId/complete"),
+      headers: _headers,
+      body: jsonEncode(body),
+    );
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || json['success'] != true) {
+      throw Exception(json['message'] ?? 'Failed to complete job');
+    }
+    return json;
+  }
+
   // --- Worksheet Endpoints ---
   Future<Map<String, dynamic>> getWorksheet(String jobId) async {
     debugPrint('[ApiService] GET $baseUrl/api/v2/worksheets/job/$jobId');
