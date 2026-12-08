@@ -241,11 +241,14 @@ class Job {
     final parsedTeam = rawTeam is List
         ? rawTeam.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
         : <Map<String, dynamic>>[];
+    final hasCustomerAccount =
+        (data['client'] != null && data['client'].toString().isNotEmpty) ||
+        (data['customerId'] != null && data['customerId'].toString().trim().isNotEmpty);
     final parsedSource = (data['bookingSource'] as String?) ??
-        (data['isAdminCreated'] == true ? 'admin' : 'customer_portal');
+        ((data['isAdminCreated'] == true || !hasCustomerAccount) ? 'admin' : 'customer_portal');
     final parsedRequiresOtp = data['requiresCustomerPortalOtp'] is bool
         ? data['requiresCustomerPortalOtp'] as bool
-        : (parsedSource != 'admin' && data['isAdminCreated'] != true);
+        : (parsedSource != 'admin' && data['isAdminCreated'] != true && hasCustomerAccount);
 
     return Job(
       id: id,
