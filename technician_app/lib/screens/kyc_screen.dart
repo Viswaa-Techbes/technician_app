@@ -136,7 +136,9 @@ class _KycScreenState extends ConsumerState<KycScreen> {
       final XFile? photo = await _imagePicker.pickImage(
         source: ImageSource.camera,
         preferredCameraDevice: CameraDevice.front,
-        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 80,
       );
       return photo?.path;
     }
@@ -202,13 +204,17 @@ class _KycScreenState extends ConsumerState<KycScreen> {
       final XFile? photo = await _imagePicker.pickImage(
         source: ImageSource.camera,
         preferredCameraDevice: CameraDevice.rear,
-        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 80,
       );
       return photo?.path;
     } else if (choice == 'gallery') {
       final XFile? image = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 80,
       );
       return image?.path;
     } else {
@@ -226,13 +232,13 @@ class _KycScreenState extends ConsumerState<KycScreen> {
       final filePath = await _pickDocumentOrPhoto(fieldName, isSelfie: isSelfie);
       if (filePath == null || filePath.isEmpty) return null;
 
-      // Validate file size (10 MB limit)
-      const int maxSizeBytes = 10 * 1024 * 1024;
+      // Validate file size (25 MB limit)
+      const int maxSizeBytes = 25 * 1024 * 1024;
       final fileSize = await File(filePath).length();
       if (fileSize > maxSizeBytes) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('File size exceeds the 10MB limit.')),
+            const SnackBar(content: Text('File size exceeds the 25MB limit.')),
           );
         }
         return null;

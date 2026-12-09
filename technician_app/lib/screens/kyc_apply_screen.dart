@@ -105,8 +105,9 @@ class _KycApplyScreenState extends State<KycApplyScreen> {
         source: ImageSource.camera,
         preferredCameraDevice:
             sourceChoice == 'camera_front' ? CameraDevice.front : CameraDevice.rear,
-        imageQuality: 75,
-        maxWidth: 1400,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 80,
       );
       if (photo == null) return;
       bytes = await photo.readAsBytes();
@@ -114,8 +115,9 @@ class _KycApplyScreenState extends State<KycApplyScreen> {
     } else if (sourceChoice == 'gallery') {
       final photo = await ImagePicker().pickImage(
         source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
         imageQuality: 80,
-        maxWidth: 1400,
       );
       if (photo == null) return;
       bytes = await photo.readAsBytes();

@@ -55,6 +55,8 @@ const tripRoutesV2 = require('./routes/v2/tripRoutesV2');
 const errorHandler = require('./middlewares/errorHandler');
 
 const app = express();
+app.set('trust proxy', true);
+app.disable('x-powered-by');
 
 // Security Headers Middleware
 app.use((req, res, next) => {
@@ -91,16 +93,13 @@ productionDomains.forEach((domain) => {
   }
 });
 
-// Add default local dev ports if not present
-if (!allowedOrigins.includes('http://localhost:3000')) {
-  allowedOrigins.push('http://localhost:3000');
-}
-if (!allowedOrigins.includes('http://localhost:3001')) {
-  allowedOrigins.push('http://localhost:3001');
-}
-if (!allowedOrigins.includes('http://localhost:5173')) {
-  allowedOrigins.push('http://localhost:5173');
-}
+// Add Capacitor & local dev origins if not present
+const capacitorOrigins = ['capacitor://localhost', 'https://localhost', 'http://localhost:3000', 'http://localhost:3001', 'http://localhost:5173'];
+capacitorOrigins.forEach((origin) => {
+  if (!allowedOrigins.includes(origin)) {
+    allowedOrigins.push(origin);
+  }
+});
 
 app.use(cors({
   origin(origin, callback) {
@@ -113,16 +112,12 @@ app.use(cors({
       return callback(null, true);
     }
     
-    // Check wildcard *.vercel.app (e.g. preview deployments)
-    const isVercelApp = /^https?:\/\/[a-zA-Z0-9-]+\.vercel\.app$/i.test(origin);
-    if (isVercelApp) {
-      return callback(null, true);
-    }
-    
-    // Allow any local development origin (localhost, 127.0.0.1, or local IP on any port)
-    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$/.test(origin);
-    if (isLocal) {
-      return callback(null, true);
+    // Allow local development origins only in non-production environments
+    if (process.env.NODE_ENV !== 'production') {
+      const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$/.test(origin);
+      if (isLocal) {
+        return callback(null, true);
+      }
     }
     
     // Check custom wildcard matching if allowedOrigins contains a wildcard pattern
@@ -143,12 +138,12 @@ app.use(cors({
 }));
 // capture raw body for webhook signature verification
 app.use(express.json({
-  limit: '10mb',
+  limit: '25mb',
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }
 }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
 // Serve uploaded files statically
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
