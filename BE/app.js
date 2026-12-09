@@ -169,6 +169,7 @@ app.use('/technicians', technicianRoutes);
 app.use('/technician', technicianRoutes); // Alias
 app.use('/jobs', jobRoutes);
 app.use('/expenses', expenseRoutes);
+app.use('/api/v2/expenses', expenseRoutes);
 app.use('/reviews', reviewRoutes);
 app.use('/api/v2/reviews', reviewRoutes);
 app.use('/notifications', notificationRoutes);

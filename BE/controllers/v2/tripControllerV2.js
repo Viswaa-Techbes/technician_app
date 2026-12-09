@@ -1,7 +1,9 @@
+const mongoose = require('mongoose');
 const TripLog = require('../../models/TripLog');
 const Expense = require('../../models/Expense');
 const SystemSetting = require('../../models/SystemSetting');
 const Job = require('../../models/Job');
+const { isTechnicianOnJob } = require('../../utils/jobTeamHelper');
 
 function parseLoc(loc) {
   if (!loc || typeof loc !== 'object') return {};
@@ -62,7 +64,15 @@ async function listTrips(req, res, next) {
 
 async function startTrip(req, res, next) {
   try {
-    const { jobId, fromLocation, toLocation, startKm, startMeterPhotoUrl, startLocation } = req.body;
+    const { jobId, workOrderId, taskId, fromLocation, toLocation, startKm, startMeterPhotoUrl, startLocation } = req.body;
+    const resolvedJobId = (jobId || workOrderId || taskId || '').toString().trim();
+
+    if (!resolvedJobId || !mongoose.Types.ObjectId.isValid(resolvedJobId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid Job / Work Order (jobId) is mandatory to start a trip and book travel allowance.',
+      });
+    }
 
     if (startKm === undefined || startKm === null || Number.isNaN(Number(startKm)) || Number(startKm) < 0) {
       return res.status(400).json({ success: false, message: 'Valid start odometer KM is required' });
@@ -80,11 +90,17 @@ async function startTrip(req, res, next) {
       });
     }
 
-    if (jobId) {
-      const job = await Job.findById(jobId).select('_id');
-      if (!job) {
-        return res.status(400).json({ success: false, message: 'Linked job not found' });
-      }
+    const job = await Job.findById(resolvedJobId)
+      .select('_id assignedTechnician leadTechnicianId assignedTechnicians technicianId')
+      .lean();
+    if (!job) {
+      return res.status(400).json({ success: false, message: 'Linked Job / Work Order not found in system' });
+    }
+    if (req.user.role === 'technician' && !isTechnicianOnJob(job, req.user.id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not assigned to the selected Job / Work Order',
+      });
     }
 
     const parsedStartLoc = parseLoc(startLocation);
@@ -92,7 +108,7 @@ async function startTrip(req, res, next) {
 
     const trip = await TripLog.create({
       technicianId: req.user.id,
-      jobId: jobId || null,
+      jobId: job._id,
       fromLocation: (fromLocation || parsedStartLoc.address || '').trim(),
       toLocation: (toLocation || '').trim(),
       startKm: Number(startKm),
@@ -117,7 +133,7 @@ async function startTrip(req, res, next) {
 async function endTrip(req, res, next) {
   try {
     const { id } = req.params;
-    const { endKm, endMeterPhotoUrl, endLocation, toLocation } = req.body;
+    const { endKm, endMeterPhotoUrl, endLocation, toLocation, jobId } = req.body;
 
     const trip = await TripLog.findById(id);
     if (!trip) {
@@ -128,6 +144,21 @@ async function endTrip(req, res, next) {
     }
     if (trip.status !== 'active') {
       return res.status(400).json({ success: false, message: 'Trip is already completed or cancelled' });
+    }
+
+    const effectiveJobId = trip.jobId || (jobId && mongoose.Types.ObjectId.isValid(String(jobId)) ? jobId : null);
+    if (!effectiveJobId) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid Job / Work Order (jobId) is mandatory to book travel allowance.',
+      });
+    }
+    const linkedJob = await Job.findById(effectiveJobId).select('_id').lean();
+    if (!linkedJob) {
+      return res.status(400).json({ success: false, message: 'Linked Job / Work Order not found in system' });
+    }
+    if (!trip.jobId) {
+      trip.jobId = linkedJob._id;
     }
 
     const numericEndKm = Number(endKm);

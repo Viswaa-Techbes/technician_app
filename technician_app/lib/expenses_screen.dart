@@ -4,13 +4,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:io';
 import 'models.dart';
-import 'widgets.dart';
 import 'services/api_service.dart';
 import 'services/connectivity_service.dart';
 import 'widgets/trip_meter_widget.dart';
 
 class ExpensesScreen extends ConsumerStatefulWidget {
-  const ExpensesScreen({super.key});
+  final String? initialJobId;
+  const ExpensesScreen({super.key, this.initialJobId});
 
   @override
   ConsumerState<ExpensesScreen> createState() => _ExpensesScreenState();
@@ -97,7 +97,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     _pickedFile = null;
     _amountController.clear();
     _descController.clear();
-    _selectedProjectId = null;
+    _selectedProjectId = widget.initialJobId != null && _myJobs.any((j) => j.id == widget.initialJobId)
+        ? widget.initialJobId
+        : null;
 
     showModalBottomSheet(
       context: context,
@@ -168,13 +170,29 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 }
               }),
               const SizedBox(height: 32),
-              _isUploading 
-                ? const Center(child: CircularProgressIndicator())
-                : CustomButton(
-                    label: 'SUBMIT EXPENSE CLAIM',
-                    onPressed: () => _saveExpense(context),
-                    color: const Color(0xFF1E3A8A),
-                  ),
+              _isUploading
+                  ? const Center(child: CircularProgressIndicator())
+                  : SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton(
+                        onPressed: (_myJobs.isEmpty || _selectedProjectId == null || _selectedProjectId!.isEmpty)
+                            ? null
+                            : () => _saveExpense(context),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E3A8A),
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: const Color(0xFFCBD5E1),
+                          disabledForegroundColor: const Color(0xFF64748B),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                          elevation: 0,
+                        ),
+                        child: const Text(
+                          'SUBMIT EXPENSE CLAIM',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, letterSpacing: 0.4),
+                        ),
+                      ),
+                    ),
             ],
           ),
         ),
@@ -183,25 +201,54 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   }
 
   Widget _buildProjectDropdown(StateSetter setModalState) {
+    if (_myJobs.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF2F2),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFFECACA)),
+        ),
+        child: const Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 20),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'No active job/task found. Expenses and costs can only be booked against a created job/task in the system.',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF991B1B), height: 1.35),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return DropdownButtonFormField<String>(
-      value: _selectedProjectId,
+      initialValue: _selectedProjectId,
+      isExpanded: true,
+      hint: const Text('Select an assigned Job / Work Order *', style: TextStyle(fontSize: 13, color: Color(0xFF64748B))),
       decoration: InputDecoration(
-        labelText: 'Link to Project / Job (Optional)',
+        labelText: 'Link to Job / Work Order *',
         filled: true,
         fillColor: const Color(0xFFF8FAFC),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
         floatingLabelBehavior: FloatingLabelBehavior.always,
       ),
-      items: [
-        const DropdownMenuItem<String>(
-          value: null,
-          child: Text('General Field Expense (No Job Link)', style: TextStyle(fontSize: 13, color: Colors.grey)),
-        ),
-        ..._myJobs.map((j) => DropdownMenuItem(
+      items: _myJobs.map((j) {
+        final jobCode = (j.orderId != null && j.orderId!.isNotEmpty)
+            ? j.orderId!
+            : 'JOB-${j.id.substring(j.id.length > 4 ? j.id.length - 4 : 0).toUpperCase()}';
+        final label = j.customerName.isNotEmpty
+            ? '$jobCode — ${j.customerName} (${j.serviceName})'
+            : '$jobCode — ${j.serviceName}';
+        return DropdownMenuItem<String>(
           value: j.id,
-          child: Text('#${j.id} - ${j.serviceName}', style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
-        )),
-      ],
+          child: Text(label, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+        );
+      }).toList(),
       onChanged: (val) => setModalState(() => _selectedProjectId = val),
     );
   }
@@ -209,6 +256,16 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   Future<void> _saveExpense(BuildContext context) async {
     final rawAmount = _amountController.text.trim();
     final description = _descController.text.trim();
+
+    if (_myJobs.isEmpty || _selectedProjectId == null || _selectedProjectId!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select an assigned Job / Work Order before submitting.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     // 1. Strict Validation
     if (rawAmount.isEmpty) {
@@ -405,7 +462,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 ],
               ),
             ),
-          TripMeterWidget(onTripCompleted: _loadData),
+          TripMeterWidget(
+            jobId: widget.initialJobId,
+            jobs: _myJobs,
+            onTripCompleted: _loadData,
+          ),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())

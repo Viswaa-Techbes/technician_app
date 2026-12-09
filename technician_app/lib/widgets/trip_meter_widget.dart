@@ -2,17 +2,20 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import '../models.dart';
 import '../services/api_service.dart';
 import '../services/shift_attendance_helper.dart';
 
 class TripMeterWidget extends ConsumerStatefulWidget {
   final String? jobId;
+  final List<Job>? jobs;
   final String? destinationAddress;
   final VoidCallback? onTripCompleted;
 
   const TripMeterWidget({
     super.key,
     this.jobId,
+    this.jobs,
     this.destinationAddress,
     this.onTripCompleted,
   });
@@ -52,6 +55,8 @@ class _TripMeterWidgetState extends ConsumerState<TripMeterWidget> {
     XFile? pickedPhoto;
     Uint8List? photoBytes;
     bool submitting = false;
+    final List<Job> availableJobs = widget.jobs ?? const [];
+    String? selectedJobId = widget.jobId;
 
     await showModalBottomSheet(
       context: context,
@@ -84,6 +89,55 @@ class _TripMeterWidgetState extends ConsumerState<TripMeterWidget> {
                     style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                   const SizedBox(height: 16),
+                  if (widget.jobId == null && availableJobs.isEmpty) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFECACA)),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 18),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'No active job/task found. Expenses and costs can only be booked against a created job/task in the system.',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF991B1B)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ] else if (widget.jobId == null) ...[
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedJobId,
+                      isExpanded: true,
+                      hint: const Text('Select Job / Work Order *', style: TextStyle(fontSize: 13)),
+                      decoration: InputDecoration(
+                        labelText: 'Link to Job / Work Order *',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      items: availableJobs.map((j) {
+                        final jobCode = (j.orderId != null && j.orderId!.isNotEmpty)
+                            ? j.orderId!
+                            : 'JOB-${j.id.substring(j.id.length > 4 ? j.id.length - 4 : 0).toUpperCase()}';
+                        final label = j.customerName.isNotEmpty
+                            ? '$jobCode — ${j.customerName} (${j.serviceName})'
+                            : '$jobCode — ${j.serviceName}';
+                        return DropdownMenuItem<String>(
+                          value: j.id,
+                          child: Text(label, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                        );
+                      }).toList(),
+                      onChanged: submitting ? null : (val) => setSheetState(() => selectedJobId = val),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   GestureDetector(
                     onTap: submitting
                         ? null
@@ -153,7 +207,7 @@ class _TripMeterWidgetState extends ConsumerState<TripMeterWidget> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton(
-                      onPressed: submitting
+                      onPressed: (submitting || selectedJobId == null || selectedJobId!.isEmpty)
                           ? null
                           : () async {
                               final startKm = double.tryParse(kmController.text.trim());
@@ -180,7 +234,7 @@ class _TripMeterWidgetState extends ConsumerState<TripMeterWidget> {
                                   }
                                 ]);
                                 await api.startTrip(
-                                  jobId: widget.jobId,
+                                  jobId: selectedJobId,
                                   fromLocation: gps.address,
                                   toLocation: toController.text.trim(),
                                   startKm: startKm,
