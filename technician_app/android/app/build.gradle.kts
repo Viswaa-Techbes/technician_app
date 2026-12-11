@@ -54,14 +54,17 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             val releaseSigningConfig = signingConfigs.getByName("release")
-            if (releaseSigningConfig.storeFile != null && releaseSigningConfig.storeFile!!.exists()) {
-                signingConfig = releaseSigningConfig
-            } else {
-                signingConfig = signingConfigs.getByName("debug")
+            if (releaseSigningConfig.storeFile == null || !releaseSigningConfig.storeFile!!.exists()) {
+                throw GradleException("Release keystore not found. Configure android/key.properties before building release.")
             }
+            signingConfig = releaseSigningConfig
         }
     }
 }

@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'widgets.dart';
 import 'account_details_screen.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
-import 'services/api_service.dart';
+import 'notifications_screen.dart';
+import 'widgets/staff_profile_actions.dart';
+import 'widgets/staff_support.dart';
 import 'features/reviews/providers/review_providers.dart';
 import 'features/reviews/services/review_service.dart';
 import 'features/reviews/screens/technician_reviews_screen.dart';
@@ -18,9 +20,10 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(authProvider);
-    final userName = session?.name ?? "User";
-    final userRole = session?.role.name.toUpperCase() ?? "STAFF";
-    final api = ref.watch(apiServiceProvider);
+    final profileState = ref.watch(staffProfileProvider);
+    final profile = profileState.value ?? {};
+    final userName = profile['name']?.toString() ?? session?.name ?? 'User';
+    final userRole = session?.role.name.toUpperCase() ?? 'STAFF';
 
     final techId = session?.id ?? '';
     final reviewsAsync = ref.watch(technicianReviewsProvider(techId));
@@ -37,10 +40,8 @@ class ProfileScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      body: FutureBuilder<Map<String, dynamic>>(
-        future: api.getCurrentUserProfile(),
-        builder: (context, snapshot) {
-          final profile = snapshot.data ?? {};
+      body: Builder(
+        builder: (context) {
           final completedJobs = profile['completedJobs'] ?? 0;
           final rating = (profile['rating'] as num?)?.toDouble() ?? (avgRating > 0 ? avgRating : 5.0);
           final totalEarnings = profile['totalEarnings'] ?? 0;
@@ -56,6 +57,12 @@ class ProfileScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text('Availability: ${staffAvailability(profileState.value)}'),
+                      TextButton.icon(
+                        onPressed: profileState.isLoading ? null : () => refreshStaffProfile(context, ref),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Refresh profile'),
+                      ),
                       _buildSectionLabel(context, "Performance Metrics"),
                       const SizedBox(height: 20),
                       Row(
@@ -166,9 +173,14 @@ class ProfileScreen extends ConsumerWidget {
                           MaterialPageRoute(builder: (context) => const CancelledJobsScreen()),
                         ),
                       ),
-                      _buildMenuAction(Icons.lock_outline_rounded, "Privacy & Security", "Password and biometric lock"),
-                      _buildMenuAction(Icons.notifications_active_outlined, "Notification Center", "Real-time alert preferences"),
-                      _buildMenuAction(Icons.support_agent_rounded, "Technical Support", "24/7 priority live assistance"),
+                      _buildMenuAction(Icons.lock_outline_rounded, 'Privacy & Security', 'Account approval and KYC status',
+                        onTap: () => showStaffSecurity(context, ref)),
+                      _buildMenuAction(Icons.notifications_active_outlined, 'Notification Center', 'View alerts and incoming job requests',
+                        onTap: () => NotificationsScreen.open(context)),
+                      _buildMenuAction(Icons.support_agent_rounded, 'Technical Support', 'Call or WhatsApp TechBes Admin Support',
+                        onTap: () => showStaffSupport(context)),
+                      _buildMenuAction(Icons.settings_outlined, 'System Settings', 'Open device settings for TechBes',
+                        onTap: () => openStaffAppSettings(context)),
                       const SizedBox(height: 48),
                       CustomButton(
                         label: "SIGN OUT",

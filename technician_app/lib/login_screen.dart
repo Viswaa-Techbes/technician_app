@@ -7,6 +7,7 @@ import 'widgets.dart';
 import 'core/security/rbac_constants.dart' as role_enum;
 import 'screens/kyc_screen.dart';
 import 'signup_screen.dart';
+import 'screens/password_recovery_dialog.dart';
 import 'screens/approval_required_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -77,7 +78,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () {},
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => const PasswordRecoveryDialog(),
+                      ),
                       child: Text(
                         'Forgot Password?',
                         style: TextStyle(

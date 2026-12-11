@@ -424,7 +424,8 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
               ),
               const SizedBox(width: 8),
               IconButton.filledTonal(
-                onPressed: () {},
+                onPressed: _callCustomer,
+                tooltip: 'Call customer',
                 icon: const Icon(Icons.phone_in_talk_rounded, size: 20),
                 style: IconButton.styleFrom(
                   backgroundColor: const Color(0xFFF0F9FF),
@@ -638,21 +639,24 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
   }
 
   Future<void> _callCustomer() async {
-    final phone = widget.job.customerPhone;
+    final phone = widget.job.customerPhone.trim();
     if (phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No customer phone number available'), backgroundColor: Colors.red),
       );
       return;
     }
-    final uri = Uri.parse('tel:$phone');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not initiate call to $phone'), backgroundColor: Colors.red),
-      );
+
+    try {
+      final uri = Uri(scheme: 'tel', path: phone);
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // The device may have no dialer installed.
     }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Could not initiate call to $phone'), backgroundColor: Colors.red),
+    );
   }
 
   Future<void> _cancelJob() async {
@@ -2002,11 +2006,9 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
         );
 
       case JobStatus.completionRequested:
-        return CustomButton(
-          label: "WAITING FOR APPROVAL",
-          onPressed: () {},
-          color: const Color(0xFF64748B),
-          icon: Icons.hourglass_bottom_rounded,
+        return const Chip(
+          avatar: Icon(Icons.hourglass_bottom_rounded),
+          label: Text('Waiting for approval'),
         );
 
       case JobStatus.approvedByManager:

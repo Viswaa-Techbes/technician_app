@@ -14,9 +14,12 @@ import 'providers/live_technicians_provider.dart';
 import 'providers/job_providers.dart';
 import 'providers/incoming_requests_provider.dart';
 import 'job_request_screen.dart';
+import 'notifications_screen.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({super.key, required this.onViewAllJobs});
+
+  final VoidCallback onViewAllJobs;
 
   @override
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
@@ -335,20 +338,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                   Consumer(
                                     builder: (context, ref, child) {
                                       final requests = ref.watch(incomingRequestsProvider);
-                                      if (requests.isEmpty) return const SizedBox.shrink();
                                       return Stack(
                                         clipBehavior: Clip.none,
                                         children: [
                                           IconButton(
-                                            onPressed: () {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(builder: (context) => const JobRequestScreen()),
-                                              );
-                                            },
+                                            tooltip: 'Notifications',
+                                            onPressed: () => NotificationsScreen.open(context),
                                             icon: const Icon(Icons.notifications_active_rounded, color: Colors.amberAccent, size: 28),
                                           ),
-                                          Positioned(
+                                          if (requests.isNotEmpty) Positioned(
                                             right: 4,
                                             top: 4,
                                             child: Container(
@@ -520,7 +518,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), letterSpacing: -0.5),
         ),
         TextButton.icon(
-          onPressed: () {},
+          onPressed: widget.onViewAllJobs,
           icon: const Icon(Icons.arrow_forward_rounded, size: 16),
           label: const Text("VIEW ALL", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
           style: TextButton.styleFrom(foregroundColor: const Color(0xFF2563EB)),

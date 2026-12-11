@@ -4,6 +4,8 @@ import '../providers/jobs_provider.dart';
 import '../../domain/entities/job_entity.dart';
 import '../../services/connectivity_service.dart';
 import '../../models.dart';
+import '../../job_detail_screen.dart';
+import '../../providers/job_providers.dart';
 
 class DashboardRefactored extends ConsumerWidget {
   const DashboardRefactored({super.key});
@@ -91,12 +93,34 @@ class DashboardRefactored extends ConsumerWidget {
   }
 }
 
-class _JobItem extends StatelessWidget {
+class _JobItem extends ConsumerWidget {
   final JobEntity job;
   const _JobItem({required this.job});
 
+  Future<void> _openDetails(BuildContext context, WidgetRef ref) async {
+    try {
+      final jobs = await ref.read(jobsProvider(null).future);
+      if (!context.mounted) return;
+      for (final detail in jobs) {
+        if (detail.id == job.id) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => JobDetailScreen(job: detail)),
+          );
+          return;
+        }
+      }
+    } catch (_) {
+      // Show the same retry feedback if the job lookup fails.
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open job details. Refresh and try again.')),
+      );
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -123,7 +147,7 @@ class _JobItem extends StatelessWidget {
               children: [
                 Text("INR ${job.price}", style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                 TextButton(
-                  onPressed: () {}, // Navigate to detail
+                  onPressed: () => _openDetails(context, ref),
                   child: const Text("VIEW DETAILS"),
                 ),
               ],

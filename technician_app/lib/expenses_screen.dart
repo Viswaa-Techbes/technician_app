@@ -94,6 +94,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   }
 
   void _showAddExpenseSheet() {
+    if (_isUploading) return;
     _pickedFile = null;
     _amountController.clear();
     _descController.clear();
@@ -164,8 +165,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
               _buildProjectDropdown(setModalState),
               const SizedBox(height: 20),
               _buildImagePickerPlaceholder(() async {
+                if (_isUploading) return;
                 final result = await FilePicker.platform.pickFiles(type: FileType.image);
-                if (result != null) {
+                if (context.mounted && !_isUploading && result != null) {
                   setModalState(() => _pickedFile = result.files.first);
                 }
               }),
@@ -178,7 +180,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                       child: ElevatedButton(
                         onPressed: (_myJobs.isEmpty || _selectedProjectId == null || _selectedProjectId!.isEmpty)
                             ? null
-                            : () => _saveExpense(context),
+                            : () => _saveExpense(context, setModalState),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF1E3A8A),
                           foregroundColor: Colors.white,
@@ -249,11 +251,14 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           child: Text(label, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
         );
       }).toList(),
-      onChanged: (val) => setModalState(() => _selectedProjectId = val),
+      onChanged: _isUploading ? null : (val) => setModalState(() => _selectedProjectId = val),
     );
   }
 
-  Future<void> _saveExpense(BuildContext context) async {
+  Future<void> _saveExpense(BuildContext context, StateSetter setModalState) async {
+    if (_isUploading) return;
+    final jobId = _selectedProjectId;
+    final receipt = _pickedFile;
     final rawAmount = _amountController.text.trim();
     final description = _descController.text.trim();
 
@@ -309,25 +314,26 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       return;
     }
 
-    setState(() => _isUploading = true);
+    setModalState(() => _isUploading = true);
     try {
       String? receiptUrl;
 
       final api = ref.read(apiServiceProvider);
 
-      if (_pickedFile != null && _pickedFile!.path != null) {
+      final receiptPath = receipt?.path;
+      if (receipt != null && receiptPath != null) {
         try {
           final refStorage = FirebaseStorage.instance
               .ref()
-              .child('receipts/${DateTime.now().millisecondsSinceEpoch}_${_pickedFile!.name}');
-          await refStorage.putFile(File(_pickedFile!.path!));
+              .child('receipts/${DateTime.now().millisecondsSinceEpoch}_${receipt.name}');
+          await refStorage.putFile(File(receiptPath));
           receiptUrl = await refStorage.getDownloadURL();
         } catch (storageErr) {
           debugPrint('Firebase receipt upload failed, falling back to backend upload: $storageErr');
           try {
-            final bytes = await File(_pickedFile!.path!).readAsBytes();
+            final bytes = await File(receiptPath).readAsBytes();
             final urls = await api.uploadFiles([
-              {'bytes': bytes, 'name': _pickedFile!.name}
+              {'bytes': bytes, 'name': receipt.name}
             ]);
             if (urls.isNotEmpty) receiptUrl = urls.first;
           } catch (apiUploadErr) {
@@ -336,10 +342,25 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         }
       }
 
+      if (!context.mounted) return;
+      if (receipt != null && (receiptUrl == null || receiptUrl.trim().isEmpty)) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Could not attach receipt'),
+            content: const Text('Receipt upload failed. Please retry or check your network before submitting.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+            ],
+          ),
+        );
+        return;
+      }
+
       await api.submitExpense(
         amount,
         description,
-        jobId: _selectedProjectId,
+        jobId: jobId,
         receiptUrl: receiptUrl,
       );
 
@@ -358,7 +379,8 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         SnackBar(content: Text('Submission failed: $e'), backgroundColor: Colors.red),
       );
     } finally {
-      if (mounted) setState(() => _isUploading = false);
+      _isUploading = false;
+      if (context.mounted) setModalState(() {});
     }
   }
 

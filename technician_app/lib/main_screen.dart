@@ -15,12 +15,12 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
 
-  final List<Widget> _screens = const [
-    DashboardScreen(),
-    JobsScreen(),
-    AmcJobsScreen(),
-    ExpensesScreen(),
-    ProfileScreen(),
+  late final List<Widget> _screens = [
+    DashboardScreen(onViewAllJobs: () => _onItemTapped(1)),
+    const JobsScreen(),
+    const AmcJobsScreen(),
+    const ExpensesScreen(),
+    const ProfileScreen(),
   ];
 
   void _onItemTapped(int index) {

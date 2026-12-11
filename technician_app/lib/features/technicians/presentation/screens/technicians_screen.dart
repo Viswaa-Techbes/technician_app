@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../widgets/staff_support.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/technician_entity.dart';
 import '../providers/technicians_provider.dart';
@@ -81,9 +82,9 @@ class _TechniciansScreenState extends ConsumerState<TechniciansScreen> {
               ),
               const Spacer(),
               FilledButton.icon(
-                onPressed: () {},
+                onPressed: () => showStaffSupport(context),
                 icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                label: const Text('Add Technician', style: TextStyle(fontWeight: FontWeight.w700)),
+                label: const Text('Staff Onboarding Help', style: TextStyle(fontWeight: FontWeight.w700)),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF6366F1),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

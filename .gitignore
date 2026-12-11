@@ -1,0 +1,18 @@
+# Sub-repositories (managed independently)
+BE/
+admin/
+main_app/
+customer_mobile_app/
+
+# Dependencies
+**/node_modules/
+
+# Demo, audit, and build outputs
+demo_videos/
+e2e_screen_check/
+ui_audit_screenshots/
+output/
+release_apk/
+
+# Root scratch / verification scripts
+/*.js

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../notifications_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../admin_dashboard_screen.dart' show CustomersPage, JobsPage, DashboardPage;
 import '../../../../login_screen.dart';
@@ -150,11 +151,10 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen> {
               ),
             ),
           const SizedBox(width: 16),
-          Stack(
-            children: [
-              IconButton(onPressed: () {}, icon: const Icon(Icons.notifications_none, color: Color(0xFF64748B))),
-              Positioned(right: 8, top: 8, child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFF43F5E), shape: BoxShape.circle, border: Border.fromBorderSide(BorderSide(color: Colors.white, width: 1.5)))),),
-            ],
+          IconButton(
+            tooltip: 'Notifications',
+            onPressed: () => NotificationsScreen.open(context),
+            icon: const Icon(Icons.notifications_none, color: Color(0xFF64748B)),
           ),
           const SizedBox(width: 14),
           PopupMenuButton<String>(

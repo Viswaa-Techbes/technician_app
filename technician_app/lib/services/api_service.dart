@@ -38,12 +38,26 @@ class ApiService {
     return jsonDecode(res.body);
   }
 
+
+  Future<String> requestPasswordReset(String email) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/auth/forgot-password'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'email': email}),
+    ).timeout(const Duration(seconds: 20));
+    final payload = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode != 200 || payload['success'] != true) {
+      throw Exception('Unable to request a reset.');
+    }
+    return payload['message']?.toString() ??
+        'If an account exists, a reset link will be sent to that email.';
+  }
+
   // --- Dashboard Endpoints ---
   Future<Map<String, dynamic>> getCurrentUserProfile() async {
     debugPrint('[ApiService] GET $baseUrl/auth/me');
     final res = await http.get(Uri.parse("$baseUrl/auth/me"), headers: _headers);
     final json = jsonDecode(res.body) as Map<String, dynamic>;
-    debugPrint('[ApiService] auth/me response (${res.statusCode}): $json');
     if (res.statusCode < 200 || res.statusCode >= 300 || json['success'] != true) {
       throw Exception(json['message'] ?? 'Failed to fetch current user profile');
     }
@@ -278,12 +292,18 @@ class ApiService {
 
   // --- Notification Endpoints ---
   Future<List<Map<String, dynamic>>> getNotifications() async {
-    final res = await http.get(Uri.parse("$baseUrl/notifications"), headers: _headers);
-    if (res.statusCode == 200) {
-      final json = jsonDecode(res.body);
-      return List<Map<String, dynamic>>.from(json['data'] ?? []);
+    final res = await http.get(
+      Uri.parse('$baseUrl/notifications'),
+      headers: _headers,
+    ).timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) {
+      throw Exception('Unable to load notifications.');
     }
-    return [];
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    if (json['success'] != true) {
+      throw Exception('Notification request failed.');
+    }
+    return List<Map<String, dynamic>>.from(json['data'] as List);
   }
 
   Future<void> updateFcmToken(String fcmToken) async {

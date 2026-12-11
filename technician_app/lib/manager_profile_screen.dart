@@ -7,6 +7,9 @@ import 'features/auth/presentation/providers/auth_provider.dart';
 import 'widgets.dart';
 import 'account_details_screen.dart';
 import 'login_screen.dart';
+import 'notifications_screen.dart';
+import 'widgets/staff_profile_actions.dart';
+import 'widgets/staff_support.dart';
 
 class ManagerProfileScreen extends ConsumerWidget {
   const ManagerProfileScreen({super.key});
@@ -14,7 +17,8 @@ class ManagerProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(authProvider);
-    final userName = session?.name ?? "Manager";
+    final profileState = ref.watch(staffProfileProvider);
+    final userName = profileState.value?['name']?.toString() ?? session?.name ?? 'Manager';
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -28,7 +32,13 @@ class ManagerProfileScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                   _buildSectionLabel(context, "Management Overview"),
+                  Text('Availability: ${staffAvailability(profileState.value)}'),
+                  TextButton.icon(
+                    onPressed: profileState.isLoading ? null : () => refreshStaffProfile(context, ref),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Refresh profile'),
+                  ),
+                  _buildSectionLabel(context, "Management Overview"),
                   const SizedBox(height: 20),
                   Consumer(
                     builder: (context, ref, _) {
@@ -91,9 +101,14 @@ class ManagerProfileScreen extends ConsumerWidget {
                       MaterialPageRoute(builder: (context) => const AccountDetailsScreen()),
                     ),
                   ),
-                  _buildMenuAction(Icons.lock_outline_rounded, "Privacy & Security", "Password and 2FA settings"),
-                  _buildMenuAction(Icons.notifications_active_outlined, "Notification Settings", "Configure alert preferences"),
-                  _buildMenuAction(Icons.admin_panel_settings_outlined, "System Settings", "Configure global app variables"),
+                  _buildMenuAction(Icons.lock_outline_rounded, 'Privacy & Security', 'Account approval and KYC status',
+                    onTap: () => showStaffSecurity(context, ref)),
+                  _buildMenuAction(Icons.notifications_active_outlined, 'Notification Center', 'View alerts and incoming job requests',
+                    onTap: () => NotificationsScreen.open(context)),
+                  _buildMenuAction(Icons.support_agent_rounded, 'Technical Support', 'Call or WhatsApp TechBes Admin Support',
+                    onTap: () => showStaffSupport(context)),
+                  _buildMenuAction(Icons.settings_outlined, 'System Settings', 'Open device settings for TechBes',
+                    onTap: () => openStaffAppSettings(context)),
                   const SizedBox(height: 48),
                   CustomButton(
                     label: "SIGN OUT",
@@ -204,7 +219,7 @@ class ManagerProfileScreen extends ConsumerWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
         child: InkWell(
-          onTap: onTap ?? () {},
+          onTap: onTap,
           borderRadius: BorderRadius.circular(24),
           child: Container(
             padding: const EdgeInsets.all(20),
