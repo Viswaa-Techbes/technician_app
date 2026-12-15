@@ -141,7 +141,7 @@ exports.applyKyc = async (req, res) => {
  */
 exports.getMyKyc = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select('kycStatus kycDetails kycDocuments kycRejectionReason skills employeeStatus');
+    const user = await User.findById(req.user.id).select('kycStatus kycDetails kycDocuments kycRejectionReason skills employeeStatus specialty address pincode');
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -167,6 +167,9 @@ exports.submitKyc = async (req, res) => {
       bankDetails,
       signatureImage,
       skills,
+      specialty,
+      address,
+      pincode,
       kycDocuments
     } = req.body;
 
@@ -246,6 +249,18 @@ exports.submitKyc = async (req, res) => {
 
     if (skills && Array.isArray(skills)) {
       user.skills = skills;
+    }
+    if (typeof specialty === 'string' && specialty.trim()) {
+      user.specialty = specialty.trim();
+      if (!Array.isArray(user.serviceCategories) || user.serviceCategories.length === 0) {
+        user.serviceCategories = [specialty.trim()];
+      }
+    }
+    if (typeof address === 'string' && address.trim()) {
+      user.address = address.trim();
+    }
+    if (typeof pincode === 'string' && pincode.trim()) {
+      user.pincode = pincode.trim();
     }
 
     user.kycStatus = 'Submitted';
@@ -373,12 +388,49 @@ exports.approveKyc = async (req, res) => {
       technician.kycRejectionReason = '';
       technician.employeeStatus = 'Active';
       technician.isApproved = true;
+      technician.isActive = true;
+      technician.createdByAdmin = true;
+      technician.userType = 'member';
+
+      if (!technician.profilePhoto && technician.kycDocuments?.selfie?.url) {
+        technician.profilePhoto = technician.kycDocuments.selfie.url;
+      }
+
+      if (['technician', 'manager', 'admin'].includes(technician.role)) {
+        if (!technician.employeeId) {
+          const ts = Math.floor(Date.now() / 1000);
+          const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+          technician.employeeId = `EMP-${ts}-${rand}`;
+        }
+        if (!technician.employeeCode) {
+          const randNum = Math.floor(1000 + Math.random() * 9000);
+          const prefix = technician.role === 'manager' ? 'MGR' : 'TECH';
+          technician.employeeCode = `${prefix}-${randNum}`;
+        }
+      }
 
       await technician.save();
 
+      // Link any matching KycApplication so no stale pending app remains
+      const cleanMobile = normalizeMobile10(technician.mobileNumber || technician.phone);
+      if (cleanMobile) {
+        await KycApplication.updateMany(
+          { mobileNumber: cleanMobile, linkedUserId: null },
+          {
+            $set: {
+              status: 'approved',
+              rejectionReason: '',
+              linkedUserId: technician._id,
+              reviewedBy: req.user?.id || null,
+              reviewedAt: new Date(),
+            },
+          }
+        ).catch(() => {});
+      }
+
       return res.status(200).json({
         success: true,
-        message: 'Technician KYC approved successfully.',
+        message: 'KYC approved! Employee & attendance access activated automatically.',
         data: technician.toSafeObject(),
       });
     }

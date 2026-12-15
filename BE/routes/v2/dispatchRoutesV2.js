@@ -387,10 +387,19 @@ router.post('/otp/complete/:jobId', verifyToken, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Job not found' });
     }
 
+    const { shouldSkipCustomerPortalOtp, isLeadTechnician, releaseTechniciansOnCompletion } = require('../../utils/jobTeamHelper');
     const userRole = req.user.role;
     const userId = req.user._id || req.user.id;
-    if (userRole === 'technician' && (!job.assignedTechnician || job.assignedTechnician.toString() !== userId.toString())) {
-      return res.status(403).json({ success: false, message: 'Not authorized to complete this job' });
+    if (userRole === 'technician' && !isLeadTechnician(job, userId)) {
+      return res.status(403).json({ success: false, message: 'Only the Lead Technician is authorized to complete this job' });
+    }
+
+    if (shouldSkipCustomerPortalOtp(job)) {
+      return res.json({
+        success: true,
+        otpRequired: false,
+        message: 'Customer Portal OTP not required for admin-created work order',
+      });
     }
 
     // Generate 6 digit OTP
@@ -521,13 +530,8 @@ router.post('/otp/complete/:jobId/verify', verifyToken, async (req, res) => {
     job.completedAt = new Date();
     await job.save();
 
-    if (job.assignedTechnician) {
-      await User.findByIdAndUpdate(job.assignedTechnician, {
-        availabilityStatus: 'ONLINE',
-        activeJobId: null,
-        $inc: { completedJobs: 1 }
-      });
-    }
+    const { releaseTechniciansOnCompletion, emitToJobTechnicians } = require('../../utils/jobTeamHelper');
+    await releaseTechniciansOnCompletion(job, req.app.get('io') || global._socketIo);
 
     const io = global._socketIo || req.app.get('io') || null;
     if (io) {

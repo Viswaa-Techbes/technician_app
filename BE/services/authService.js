@@ -4,6 +4,7 @@ const { signToken } = require('../utils/jwt');
 async function loginUser(identifier, password) {
   const rawIdentifier = String(identifier || '').trim();
   const normalizedLower = rawIdentifier.toLowerCase();
+  const escapedLower = normalizedLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   
   // Clean phone digits for robust matching (+91, spaces, dashes)
   const digitsOnly = rawIdentifier.replace(/\D/g, '');
@@ -17,6 +18,7 @@ async function loginUser(identifier, password) {
     { mobileNumber: rawIdentifier },
     { phone: rawIdentifier },
     { email: normalizedLower },
+    ...(escapedLower ? [{ email: new RegExp(`^\\s*${escapedLower}\\s*$`, 'i') }] : []),
     { employeeId: rawIdentifier },
     { employeeCode: rawIdentifier },
     { employeeId: rawIdentifier.toUpperCase() },
@@ -47,19 +49,15 @@ async function loginUser(identifier, password) {
     throw new Error('Invalid credentials');
   }
 
-  if (['technician', 'manager'].includes(user.role) && !user.isApproved) {
-    const err = new Error('Approval Required: Your account is pending Admin verification.');
-    err.statusCode = 403;
-    err.code = 'APPROVAL_REQUIRED';
-    throw err;
-  }
-
   const token = signToken(user._id, user.role);
   
   // Update status
   user.isOnline = true;
   user.sessionActive = true;
   user.lastSeen = new Date();
+  if (user.role === 'technician' && user.availabilityStatus !== 'BUSY') {
+    user.availabilityStatus = 'ONLINE';
+  }
   await user.save();
 
   return { token, user: user.toSafeObject() };
@@ -106,7 +104,7 @@ async function registerUser(userData) {
     userType,
     isApproved: !isStaffRole,
     isOnline: !isStaffRole,
-    sessionActive: !isStaffRole,
+    sessionActive: true,
     lastSeen: new Date(),
   });
 

@@ -2204,8 +2204,86 @@ async function deleteQuoteRequest(req, res, next) {
   }
 }
 
+async function submitConsultationRequest(req, res, next) {
+  try {
+    const {
+      fullName,
+      mobile,
+      email = '',
+      propertyType = 'Home / Apartment',
+      consultationTopic = 'CCTV & Security',
+      preferredVisitDate,
+      preferredVisitTime = '',
+      notes = '',
+      city = 'Bangalore',
+    } = req.body || {};
+
+    if (!fullName || !String(fullName).trim()) {
+      return res.status(400).json({ success: false, message: 'Full name is required' });
+    }
+    if (!mobile || !String(mobile).trim()) {
+      return res.status(400).json({ success: false, message: 'Mobile number is required' });
+    }
+
+    const rawMobile = String(mobile).trim();
+    const mobileDigits = rawMobile.replace(/[^\d]/g, '');
+    const cleanedMobile = mobileDigits.length >= 10 ? mobileDigits.slice(-10) : '';
+    if (!/^[6-9]\d{9}$/.test(cleanedMobile) && !/^\d{10}$/.test(cleanedMobile)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid 10-digit mobile number' });
+    }
+
+    const topicLower = String(consultationTopic || '').toLowerCase();
+    let canonicalCategory = 'CCTV';
+    if (topicLower.includes('network') || topicLower.includes('wi-fi') || topicLower.includes('wifi')) {
+      canonicalCategory = 'Networking';
+    } else if (topicLower.includes('amc') || topicLower.includes('maintenance')) {
+      canonicalCategory = 'AMC';
+    } else if (topicLower.includes('web') || topicLower.includes('digital') || topicLower.includes('marketing')) {
+      canonicalCategory = 'Digital Marketing';
+    } else if (topicLower.includes('other')) {
+      canonicalCategory = 'Other';
+    }
+
+    const quote = await QuoteRequest.create({
+      customerId: req.user?.id || req.user?._id || null,
+      fullName: String(fullName).trim(),
+      mobile: cleanedMobile,
+      email: String(email || '').trim().toLowerCase(),
+      serviceCategory: canonicalCategory,
+      subcategory: String(consultationTopic || 'Free Consultation').trim(),
+      source: 'Free Consultation Modal',
+      leadType: 'consultation',
+      locality: String(city || 'Bangalore').trim(),
+      address: `${String(propertyType || 'Home / Apartment').trim()}${notes ? ` — ${String(notes).trim()}` : ''}`,
+      propertyType: String(propertyType || '').trim(),
+      additionalRequirements: String(notes || '').trim(),
+      preferredVisitDate: preferredVisitDate ? new Date(preferredVisitDate) : null,
+      preferredVisitTime: String(preferredVisitTime || '').trim(),
+      status: 'quotation_requested',
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Free consultation booked successfully',
+      data: {
+        id: quote._id,
+        requestId: quote.requestId,
+        fullName: quote.fullName,
+        mobile: quote.mobile,
+        serviceCategory: quote.serviceCategory,
+        subcategory: quote.subcategory,
+        leadType: quote.leadType,
+        createdAt: quote.createdAt,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   submitQuoteRequest,
+  submitConsultationRequest,
   uploadVoiceNote,
   getCustomerQuotes,
   getQuoteDetailsForCustomer,

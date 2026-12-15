@@ -78,6 +78,12 @@ function formatServiceRequest(job, { address = null, payment = null, lead = null
     acceptedAt: job.acceptedAt || null,
     technicianName: tech.name || null,
     technicianId: tech._id || job.technicianId || null,
+    leadTechnicianId: job.leadTechnicianId || tech._id || job.technicianId || null,
+    assignedTechnicians: Array.isArray(job.assignedTechnicians) ? job.assignedTechnicians : [],
+    bookingSource: job.bookingSource || ((job.isAdminCreated || (!job.client && !job.customerId)) ? 'admin' : 'customer_portal'),
+    requiresCustomerPortalOtp: job.requiresCustomerPortalOtp !== undefined
+      ? Boolean(job.requiresCustomerPortalOtp)
+      : !(job.isAdminCreated || job.bookingSource === 'admin' || (!job.client && !job.customerId)),
     internalNotes: meta.internalNotes || meta.notes || cctv.notes || '',
     priority: meta.priority || lead?.priority || 'medium',
     tags: meta.tags || '',
@@ -150,6 +156,8 @@ async function createServiceRequest(req, res, next) {
       scheduledTime,
       priority,
       technicianId,
+      technicianIds,
+      leadTechnicianId,
       dispatchNote,
     } = req.body;
 
@@ -228,6 +236,9 @@ async function createServiceRequest(req, res, next) {
       status: 'pending',
       dispatchStatus: 'pending_dispatch',
       dispatchNote: (dispatchNote || '').trim(),
+      isAdminCreated: true,
+      bookingSource: 'admin',
+      requiresCustomerPortalOtp: false,
       startOtp,
       completionOtp,
       useNewFlow: true,
@@ -246,9 +257,19 @@ async function createServiceRequest(req, res, next) {
     });
 
     const io = req.app.get('io') || global._socketIo;
-    if (technicianId) {
+    const requestedTechIds = Array.isArray(technicianIds) && technicianIds.length > 0
+      ? technicianIds.filter(Boolean)
+      : (technicianId ? [technicianId] : []);
+    if (requestedTechIds.length > 0) {
       const dispatchService = require('../../services/dispatchService');
-      await dispatchService.adminOverrideAssignment(job._id, technicianId, req.user.id, io, dispatchNote || '');
+      await dispatchService.adminAssignTechnicians(
+        job._id,
+        requestedTechIds,
+        leadTechnicianId || requestedTechIds[0],
+        req.user.id,
+        io,
+        dispatchNote || ''
+      );
     } else if (io) {
       io.to('admin_room').emit('newBooking', {
         jobId: job._id.toString(),
@@ -1345,8 +1366,12 @@ async function getJobs(req, res, next) {
 
 async function createJob(req, res, next) {
   try {
-    const { title, customerName, customerPhone, location, technicianId, price, description, serviceType } = req.body;
+    const { title, customerName, customerPhone, location, technicianId, technicianIds, leadTechnicianId, price, description, serviceType } = req.body;
     if (!title) return res.status(400).json({ success: false, message: 'title is required' });
+    const requestedTechIds = Array.isArray(technicianIds) && technicianIds.length > 0
+      ? technicianIds.filter(Boolean)
+      : (technicianId ? [technicianId] : []);
+    const primaryTechId = leadTechnicianId || requestedTechIds[0] || null;
     const job = await Job.create({
       title: title.trim(),
       description: description?.trim() || '',
@@ -1356,11 +1381,19 @@ async function createJob(req, res, next) {
       price: Number(price) || 0,
       amount: Number(price) || 0,
       serviceType: serviceType || 'installation',
-      assignedTechnician: technicianId || null,
+      assignedTechnician: primaryTechId,
+      leadTechnicianId: primaryTechId,
       assignedManager: req.user.id,
-      status: technicianId ? 'assigned' : 'pending',
+      status: primaryTechId ? 'assigned' : 'pending',
       isAdminCreated: true,
+      bookingSource: 'admin',
+      requiresCustomerPortalOtp: false,
     });
+    if (requestedTechIds.length > 0) {
+      const dispatchService = require('../../services/dispatchService');
+      const io = req.app.get('io') || global._socketIo;
+      await dispatchService.adminAssignTechnicians(job._id, requestedTechIds, primaryTechId, req.user.id, io, '');
+    }
     const populated = await Job.findById(job._id).populate('assignedTechnician', 'name email specialty').lean();
     return res.status(201).json({ success: true, data: populated });
   } catch (err) {
@@ -1704,17 +1737,28 @@ async function getAvailableTechnicians(req, res, next) {
 async function assignBooking(req, res, next) {
   try {
     const { id } = req.params;
-    const { technicianId, dispatchNote } = req.body;
+    const { technicianId, technicianIds, leadTechnicianId, dispatchNote } = req.body;
 
-    if (!technicianId) {
-      return res.status(400).json({ success: false, message: 'technicianId is required' });
+    const requestedTechIds = Array.isArray(technicianIds) && technicianIds.length > 0
+      ? technicianIds.filter(Boolean)
+      : (technicianId ? [technicianId] : []);
+
+    if (requestedTechIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'technicianId or technicianIds is required' });
     }
 
     const io = req.app.get('io') || global._socketIo;
     const dispatchService = require('../../services/dispatchService');
-    const job = await dispatchService.adminOverrideAssignment(id, technicianId, req.user.id, io, dispatchNote);
+    const job = await dispatchService.adminAssignTechnicians(
+      id,
+      requestedTechIds,
+      leadTechnicianId || requestedTechIds[0],
+      req.user.id,
+      io,
+      dispatchNote
+    );
 
-    return res.json({ success: true, data: job, message: 'Technician assigned successfully' });
+    return res.json({ success: true, data: job, message: 'Technician(s) assigned successfully' });
   } catch (err) {
     next(err);
   }
@@ -2244,10 +2288,22 @@ async function rejectExpense(req, res, next) {
 async function getSettings(req, res, next) {
   try {
     const SystemSetting = mongoose.models.SystemSetting || require('../../models/SystemSetting');
-    const travelRatePerKm = await SystemSetting.getTravelRatePerKm();
+    const doc = await SystemSetting.findOne({ key: 'global' }).lean();
+    const travelRatePerKm = (doc && typeof doc.travelRatePerKm === 'number') ? doc.travelRatePerKm : 5;
+    const rawKey = doc?.aiApiKey || '';
+    const hasAiApiKey = Boolean(rawKey);
+    const aiApiKeyMasked = rawKey
+      ? (rawKey.length > 8 ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}` : '••••••••')
+      : '';
     return res.json({
       success: true,
-      data: { travelRatePerKm },
+      data: {
+        travelRatePerKm,
+        aiProvider: doc?.aiProvider || 'gemini',
+        aiModel: doc?.aiModel || '',
+        hasAiApiKey,
+        aiApiKeyMasked,
+      },
     });
   } catch (err) {
     next(err);
@@ -2257,23 +2313,75 @@ async function getSettings(req, res, next) {
 async function updateSettings(req, res, next) {
   try {
     const SystemSetting = mongoose.models.SystemSetting || require('../../models/SystemSetting');
-    const rawRate = req.body?.travelRatePerKm;
-    const rate = Number(rawRate);
-    if (Number.isNaN(rate) || rate < 0 || rate > 500) {
-      return res.status(400).json({ success: false, message: 'travelRatePerKm must be between 0 and 500' });
+    const updates = { updatedBy: req.user?.id || null };
+
+    if (req.body?.travelRatePerKm !== undefined) {
+      const rate = Number(req.body.travelRatePerKm);
+      if (Number.isNaN(rate) || rate < 0 || rate > 500) {
+        return res.status(400).json({ success: false, message: 'travelRatePerKm must be between 0 and 500' });
+      }
+      updates.travelRatePerKm = rate;
     }
+
+    if (req.body?.aiProvider !== undefined) {
+      const allowedProviders = ['gemini', 'groq', 'openrouter', 'openai'];
+      if (!allowedProviders.includes(req.body.aiProvider)) {
+        return res.status(400).json({ success: false, message: 'Invalid AI provider' });
+      }
+      updates.aiProvider = req.body.aiProvider;
+    }
+
+    if (req.body?.aiModel !== undefined) {
+      updates.aiModel = String(req.body.aiModel || '').trim();
+    }
+
+    if (req.body?.aiApiKey !== undefined && !String(req.body.aiApiKey).includes('••••')) {
+      updates.aiApiKey = String(req.body.aiApiKey || '').trim();
+    }
+
     const doc = await SystemSetting.findOneAndUpdate(
       { key: 'global' },
-      { travelRatePerKm: rate, updatedBy: req.user?.id || null },
+      { $set: updates },
       { upsert: true, new: true }
     );
+    const rawKey = doc.aiApiKey || '';
     return res.json({
       success: true,
-      message: `Travel allowance rate updated to ₹${rate}/km`,
-      data: { travelRatePerKm: doc.travelRatePerKm },
+      message: 'System settings updated successfully',
+      data: {
+        travelRatePerKm: doc.travelRatePerKm,
+        aiProvider: doc.aiProvider || 'gemini',
+        aiModel: doc.aiModel || '',
+        hasAiApiKey: Boolean(rawKey),
+        aiApiKeyMasked: rawKey
+          ? (rawKey.length > 8 ? `${rawKey.slice(0, 4)}••••${rawKey.slice(-4)}` : '••••••••')
+          : '',
+      },
     });
   } catch (err) {
     next(err);
+  }
+}
+
+async function testAiSettings(req, res, next) {
+  try {
+    const { testAiProviderConnection } = require('../../services/aiQuotationService');
+    const { aiProvider, aiApiKey, aiModel } = req.body || {};
+    const result = await testAiProviderConnection({
+      provider: aiProvider,
+      apiKey: aiApiKey && !String(aiApiKey).includes('••••') ? aiApiKey : undefined,
+      model: aiModel,
+    });
+    return res.json({
+      success: true,
+      message: `Connected (${result.provider} / ${result.model})`,
+      data: result,
+    });
+  } catch (err) {
+    return res.status(400).json({
+      success: false,
+      message: err.message || 'AI connection test failed',
+    });
   }
 }
 
@@ -2289,7 +2397,24 @@ async function approveEmployee(req, res, next) {
       : !user.isApproved;
 
     user.isApproved = nextApproved;
-    if (!nextApproved) {
+    if (nextApproved) {
+      user.isActive = true;
+      user.employeeStatus = 'Active';
+      user.createdByAdmin = true;
+      user.userType = 'member';
+      if (['technician', 'manager', 'admin'].includes(user.role)) {
+        if (!user.employeeId) {
+          const ts = Math.floor(Date.now() / 1000);
+          const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+          user.employeeId = `EMP-${ts}-${rand}`;
+        }
+        if (!user.employeeCode) {
+          const randNum = Math.floor(1000 + Math.random() * 9000);
+          const prefix = user.role === 'manager' ? 'MGR' : 'TECH';
+          user.employeeCode = `${prefix}-${randNum}`;
+        }
+      }
+    } else {
       user.sessionActive = false;
       user.isOnline = false;
     }
@@ -2578,6 +2703,7 @@ module.exports = {
   approveEmployee,
   getSettings,
   updateSettings,
+  testAiSettings,
   getPenalties,
   createPenalty,
   updatePenalty,

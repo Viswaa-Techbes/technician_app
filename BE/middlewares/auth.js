@@ -33,7 +33,8 @@ async function authenticate(req, res, next) {
     const isExemptFromApprovalGate =
       url.includes('/logout') ||
       url.includes('/upload') ||
-      url.includes('/kyc');
+      url.includes('/kyc') ||
+      url.includes('/auth/me');
     if (!isExemptFromApprovalGate && ['technician', 'manager'].includes(user.role) && !user.isApproved) {
       return res.status(403).json({
         success: false,

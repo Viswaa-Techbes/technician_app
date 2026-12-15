@@ -13,6 +13,21 @@ const systemSettingSchema = new mongoose.Schema(
       default: 5,
       min: 0,
     },
+    aiProvider: {
+      type: String,
+      enum: ['gemini', 'groq', 'openrouter', 'openai'],
+      default: 'gemini',
+    },
+    aiApiKey: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    aiModel: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -28,6 +43,15 @@ systemSettingSchema.statics.getTravelRatePerKm = async function getTravelRatePer
     return doc.travelRatePerKm;
   }
   return 5;
+};
+
+systemSettingSchema.statics.getAiConfig = async function getAiConfig() {
+  const doc = await this.findOne({ key: 'global' }).lean();
+  return {
+    provider: doc?.aiProvider || 'gemini',
+    apiKey: doc?.aiApiKey || '',
+    model: doc?.aiModel || '',
+  };
 };
 
 module.exports = mongoose.model('SystemSetting', systemSettingSchema);
